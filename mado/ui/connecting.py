@@ -10,86 +10,20 @@ Prompts for credentials are shown on the UI thread in between.
 """
 import logging
 import threading
-import tkinter as tk
 from tkinter import messagebox
-from tkinter import ttk
 
 from mado import keychain
 from mado.rfb import auth_exception
 from mado.rfb import client
 from mado.rfb import sec_types
-from mado.ui import connections
 from mado.ui import login
+from mado.ui import progress
+from mado.ui import waking
 
 LOG = logging.getLogger(__name__)
 
 # How often to check on the worker thread (ms)
 POLL_INTERVAL = 50
-
-
-class ConnectingWindow(tk.Toplevel):
-    """Shows progress while connecting; Cancel calls ``on_cancel``."""
-
-    def __init__(self, parent, message, on_cancel):
-        super().__init__(parent)
-        self.title("Connecting")
-        self.resizable(False, False)
-        self.on_cancel = on_cancel
-
-        frame = ttk.Frame(self, padding=16)
-        frame.pack(expand=True, fill=tk.BOTH)
-        self.message_var = tk.StringVar(value=message)
-        ttk.Label(
-            frame, textvariable=self.message_var, width=44, wraplength=320
-        ).pack(anchor=tk.W)
-        self.progress = ttk.Progressbar(
-            frame, mode="indeterminate", length=320
-        )
-        self.progress.pack(fill=tk.X, pady=12)
-        self.cancel_button = ttk.Button(
-            frame, text="Cancel", command=self.cancel, default="active"
-        )
-        self.cancel_button.pack(anchor=tk.E)
-
-        self.bind("<Escape>", lambda _e: self.cancel())
-        self.bind("<Return>", lambda _e: self.cancel())
-        self.protocol("WM_DELETE_WINDOW", self.cancel)
-        self.transient(parent)
-        connections.center_window(self, parent)
-        self.progress.start(15)
-        self.activate()
-
-    def set_message(self, message):
-        self.message_var.set(message)
-
-    def activate(self):
-        """Show the window and keep other windows from being used."""
-        self.deiconify()
-        self.lift()
-        self.cancel_button.focus_set()
-        try:
-            self.grab_set()
-        except tk.TclError:
-            pass  # not viewable yet
-
-    def suspend(self):
-        """Hide the window while another dialog (e.g. a login) is shown."""
-        try:
-            self.grab_release()
-        except tk.TclError:
-            pass
-        self.withdraw()
-
-    def cancel(self):
-        self.on_cancel()
-
-    def destroy(self):
-        try:
-            self.progress.stop()
-            self.grab_release()
-        except tk.TclError:
-            pass
-        super().destroy()
 
 
 class ClientEvents:
@@ -148,8 +82,12 @@ class ConnectionAttempt:
     failed or was cancelled.  Client callbacks go to ``app``.
     """
 
-    def __init__(self, app, address, hostname, port, username):
+    def __init__(
+        self, app, address, hostname, port, username, connection=None
+    ):
         self.app = app
+        # The saved connection being used, if any
+        self.connection = connection
         self.address = address
         self.hostname = hostname
         self.port = port
@@ -171,7 +109,7 @@ class ConnectionAttempt:
         return f"{self.hostname}:{self.port}"
 
     def start(self):
-        self.window = ConnectingWindow(
+        self.window = progress.ProgressWindow(
             self.app.window,
             f"Connecting to {self.target}…",
             on_cancel=self.cancel,
@@ -347,11 +285,29 @@ class ConnectionAttempt:
         LOG.debug("Connection failed", exc_info=error)
         self._drop_client()
         self._finish(None)
+        if waking.can_wake(self.connection, error):
+            self._offer_wake(error)
+            return
         messagebox.showerror(
             title="Unable to connect",
             message=f"Unable to connect to {self.target}",
             detail=getattr(error, "strerror", None) or str(error),
         )
+
+    def _offer_wake(self, error):
+        """The server may be asleep: offer to wake it, then connect."""
+        dialog = waking.WakeDialog(self.app.window, self.target, error)
+        if not dialog.result:
+            return
+        waking.WakeAttempt(
+            self.app.window,
+            self.hostname,
+            self.port,
+            self.connection.mac,
+            on_awake=lambda: self.app.connect_to(
+                self.address, self.connection, username=self.username
+            ),
+        ).start()
 
     def _finish(self, rfb):
         if self.finished:

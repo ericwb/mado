@@ -11,6 +11,7 @@ import os
 import plistlib
 import sys
 
+from mado import wol
 from mado.rfb import address as rfb_address
 
 LOG = logging.getLogger(__name__)
@@ -63,12 +64,19 @@ class Connection:
     shared: bool = True
     # Ask the server to resize its desktop to the window, if it can
     resize_remote: bool = False
+    # The server's MAC address, for Wake-on-LAN, like 3c:22:fb:12:34:56
+    mac: str = ""
 
     def validate(self):
         """:raises ValueError: if the connection is not usable"""
         if not self.name.strip():
             raise ValueError("Please enter a name for the connection.")
         rfb_address.parse_address(self.address)
+        if self.mac and not wol.is_usable(self.mac):
+            raise ValueError(
+                f"“{self.mac}” is not a MAC address, such as "
+                "3c:22:fb:12:34:56."
+            )
 
     def to_dict(self):
         data = {
@@ -78,6 +86,8 @@ class Connection:
             "shared": self.shared,
             "resize_remote": self.resize_remote,
         }
+        if self.mac:
+            data["mac"] = self.mac
         # plist cannot store None, so zoom to fit is a missing key
         if self.scale is not None:
             data["scale"] = float(self.scale)
@@ -102,7 +112,15 @@ class Connection:
             scale=scale,
             shared=bool(data.get("shared", True)),
             resize_remote=bool(data.get("resize_remote", False)),
+            mac=_mac(data.get("mac")),
         )
+
+
+def _mac(value):
+    """A saved MAC address in standard form, or "" if there is none."""
+    if not isinstance(value, str) or not wol.is_usable(value):
+        return ""
+    return wol.format_mac(value)
 
 
 def load_connections():

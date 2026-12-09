@@ -47,6 +47,16 @@ name:
 python main.py "Office iMac"
 ```
 
+To wake a server that is asleep, give its connection a MAC address
+(Wake-on-LAN).  Mado fills it in for you when you save a server found with
+Find on Network…, or after you first connect to a saved server on your
+network; you can also click **Look Up** or type it in the connection's
+settings.  When such a server does not answer, Mado offers **Wake and
+Connect**: it sends a Wake-on-LAN signal and connects as soon as the server
+is up, trying for up to a minute.  Wake-on-LAN only works on the server's
+own network, and the server must allow it; on a Mac, turn on Wake for
+network access in System Settings > Energy (or Battery > Options).
+
 To move your connections to another Mac or keep a backup, use File >
 **Export Connections…**, then File > **Import Connections…** on the other
 Mac.  Import also reads connection files saved by other viewers: TigerVNC

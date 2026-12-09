@@ -205,7 +205,7 @@ def parse_interfaces(text):
     return interfaces
 
 
-def _read_interfaces():
+def read_interfaces():
     for command in (["ifconfig"], ["ip", "-o", "-4", "addr", "show"]):
         try:
             output = subprocess.run(
@@ -230,7 +230,7 @@ def scan_networks(interfaces=None):
     ``MAX_SCAN_PREFIX`` are narrowed to the block around our own address.
     """
     if interfaces is None:
-        interfaces = _read_interfaces()
+        interfaces = read_interfaces()
         if not interfaces:
             local = _local_address()
             if local:
