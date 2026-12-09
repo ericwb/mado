@@ -74,6 +74,32 @@ def test_find_connection_by_equivalent_address():
     assert prefs.find_connection(connections, address="imac.local:2") is None
 
 
+def test_mac_address(plist):
+    prefs.put_connection(
+        prefs.Connection("iMac", "imac.local", mac="3c:22:fb:12:34:56")
+    )
+    assert prefs.load_connections()[0].mac == "3c:22:fb:12:34:56"
+    with pytest.raises(ValueError, match="not a MAC address"):
+        prefs.put_connection(prefs.Connection("Bad", "b", mac="nonsense"))
+    # Saved in another form, or broken, by hand
+    plist.write_bytes(
+        plistlib.dumps(
+            {
+                "connections": [
+                    {"name": "A", "address": "a", "mac": "3C-22-FB-2-4-A"},
+                    {"name": "B", "address": "b", "mac": "garbage"},
+                    {"name": "C", "address": "c", "mac": 42},
+                ]
+            }
+        )
+    )
+    assert [c.mac for c in prefs.load_connections()] == [
+        "3c:22:fb:02:04:0a",
+        "",
+        "",
+    ]
+
+
 def test_duplicate_name_rejected():
     prefs.put_connection(prefs.Connection("iMac", "a"))
     with pytest.raises(ValueError, match="already exists"):

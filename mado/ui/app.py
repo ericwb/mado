@@ -28,6 +28,7 @@ from mado.ui import menus
 from mado.ui import prefs
 from mado.ui import remote_resize
 from mado.ui import scaling
+from mado.ui import waking
 
 
 LOG = logging.getLogger(__name__)
@@ -328,7 +329,7 @@ class App(callback.ClientCallback):
 
         self._cancel_attempt()
         self.attempt = connecting.ConnectionAttempt(
-            self, address, hostname, port, username
+            self, address, hostname, port, username, connection
         )
         self.attempt.start()
 
@@ -348,6 +349,7 @@ class App(callback.ClientCallback):
             self.rfb = rfb
             self.address = attempt.address
             self._on_connected()
+            waking.learn_mac(self.window, attempt.connection, attempt.hostname)
 
     def _show_panel(self):
         """Show the list of connections in the main window."""

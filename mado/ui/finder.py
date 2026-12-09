@@ -2,10 +2,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A window that finds VNC servers on the local network."""
+import dataclasses
 import queue
 import tkinter as tk
 from tkinter import ttk
 
+from mado import wol
 from mado.rfb import discovery
 from mado.ui import connections
 from mado.ui import prefs
@@ -194,11 +196,18 @@ class FindServersWindow(tk.Toplevel):
         existing = prefs.find_connection(
             prefs.load_connections(), address=server.address
         )
+        # The scan has just been in touch with the server, so a server on
+        # this network is in the ARP table, for Wake-on-LAN
+        mac = wol.lookup_mac(server.host) or ""
         if existing is not None:
             conn, replacing = existing, existing.name
+            if not conn.mac and mac:
+                conn = dataclasses.replace(conn, mac=mac)
         else:
             conn = prefs.Connection(
-                name=server.name or server.host, address=server.address
+                name=server.name or server.host,
+                address=server.address,
+                mac=mac,
             )
             replacing = None
         dialog = connections.ConnectionDialog(

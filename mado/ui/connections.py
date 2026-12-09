@@ -8,6 +8,8 @@ from tkinter import simpledialog
 from tkinter import ttk
 
 from mado import keychain
+from mado import wol
+from mado.rfb import address as rfb_address
 from mado.rfb import discovery
 from mado.ui import prefs
 from mado.ui import scaling
@@ -51,6 +53,16 @@ def center_window(window, parent, min_width=0, min_height=0):
     y = max(0, min(y, window.winfo_screenheight() - height))
     window.geometry(f"+{x}+{y}")
     window.deiconify()
+
+
+def _standard_mac(text):
+    """A typed MAC address in standard form; left as typed if it is not
+    one, so that saving explains the problem."""
+    text = text.strip()
+    try:
+        return wol.format_mac(text) if text else ""
+    except ValueError:
+        return text
 
 
 class ConnectionDialog(simpledialog.Dialog):
@@ -122,10 +134,54 @@ class ConnectionDialog(simpledialog.Dialog):
             variable=self.resize_var,
         ).grid(row=7, column=1, sticky=tk.W, padx=4, pady=2)
 
+        self._mac_row(master, 8)
         if keychain.available() and conn.address:
-            self._password_row(master, 8)
+            self._password_row(master, 10)
         master.columnconfigure(1, weight=1)
         return self.name_entry if not conn.name else self.address_entry
+
+    def _mac_row(self, master, row):
+        """The MAC address for Wake-on-LAN, with a Look Up button."""
+        tk.Label(master, text="MAC address:").grid(
+            row=row, column=0, sticky=tk.W, padx=4, pady=2
+        )
+        frame = tk.Frame(master)
+        frame.grid(row=row, column=1, sticky=tk.EW, padx=4, pady=2)
+        self.mac_entry = tk.Entry(frame, width=20)
+        self.mac_entry.insert(0, self.connection.mac)
+        self.mac_entry.pack(side=tk.LEFT)
+        ttk.Button(frame, text="Look Up", command=self._look_up_mac).pack(
+            side=tk.LEFT, padx=(4, 0)
+        )
+        self.mac_hint = tk.Label(
+            master,
+            text="Optional, to wake the server when it is asleep",
+            foreground="gray",
+        )
+        self.mac_hint.grid(row=row + 1, column=1, sticky=tk.W, padx=4)
+
+    def _look_up_mac(self):
+        address = self.address_entry.get().strip()
+        try:
+            host, _port = rfb_address.parse_address(address)
+        except ValueError as exc:
+            self.mac_hint.config(text=str(exc))
+            return
+        self.config(cursor="watch")
+        self.update_idletasks()
+        try:
+            mac = wol.lookup_mac(host)
+        finally:
+            self.config(cursor="")
+        if mac is None:
+            self.mac_hint.config(
+                text="Not found.  The server must be on this network and "
+                "recently in touch; connect to it first, then try again."
+            )
+            return
+        self.mac_entry.delete(0, tk.END)
+        self.mac_entry.insert(0, mac)
+        self.mac_hint.config(text="Found on the local network")
 
     def _password_row(self, master, row):
         """Show whether a password is remembered, with a Forget button."""
@@ -163,6 +219,7 @@ class ConnectionDialog(simpledialog.Dialog):
             scale=scaling.parse_zoom(self.zoom_var.get()),
             shared=self.shared_var.get(),
             resize_remote=self.resize_var.get(),
+            mac=_standard_mac(self.mac_entry.get()),
         )
 
     def validate(self):
