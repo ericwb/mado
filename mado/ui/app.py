@@ -15,15 +15,12 @@ from PIL import ImageTk
 
 import mado
 from mado.rfb import address as rfb_address
-from mado.rfb import auth_exception
 from mado.rfb import callback
-from mado.rfb import client
-from mado.rfb import errors
 from mado.rfb import key_event
 from mado.rfb import pointer_event
-from mado.rfb import sec_types
+from mado.ui import connecting
 from mado.ui import connections
-from mado.ui import login
+from mado.ui import finder
 from mado.ui import prefs
 from mado.ui import scaling
 
@@ -34,6 +31,9 @@ APP_NAME = "Mado"
 APP_VERSION = mado.__version__
 DEFAULT_WIDTH = 640
 DEFAULT_HEIGHT = 480
+# Size of the main window while it shows the list of connections
+PANEL_SIZE = (620, 380)
+PANEL_MIN_SIZE = (440, 260)
 
 # How often the UI thread picks up events from the network thread (ms)
 POLL_INTERVAL = 15
@@ -54,7 +54,10 @@ class App(callback.ClientCallback):
         # Settings of the current connection
         self.shared = shared
         self.username = None
-        self.manager = None
+        self.panel = None
+        self.finder = None
+        # The connection being made, if any
+        self.attempt = None
         self.fb_size = (0, 0)
         self.cursor_shape = None
         self._fit_job = None
@@ -86,8 +89,8 @@ class App(callback.ClientCallback):
         # the middle button as 3.  RFB uses 2 for middle and 3 for right.
         self.swap_buttons = aqua and tkinter.TkVersion < 8.7
 
+        # The remote screen, shown while connected
         self.frame = tkinter.Frame(self.window)
-        self.frame.pack(expand=True, fill=tkinter.BOTH)
         self.frame.rowconfigure(0, weight=1)
         self.frame.columnconfigure(0, weight=1)
         self.canvas = tkinter.Canvas(
@@ -111,9 +114,17 @@ class App(callback.ClientCallback):
             xscrollcommand=self.hbar.set, yscrollcommand=self.vbar.set
         )
         self._show_scrollbars(False)
-        self._set_window_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+
+        # The saved connections, shown whenever not connected
+        self.panel = connections.ConnectionsPanel(
+            self.window,
+            on_connect=self._connect_saved,
+            on_change=self._rebuild_saved_menu,
+            on_find=self._show_finder,
+        )
 
         self.add_menu_bar()
+        self._show_panel()
 
         self._poll_job = self.window.after(POLL_INTERVAL, self._poll)
         if address:
@@ -124,9 +135,6 @@ class App(callback.ClientCallback):
                 self.window.after_idle(lambda: self._connect_saved(saved))
             else:
                 self.window.after_idle(lambda: self._connect(address))
-        else:
-            # No address given: start by choosing or creating a connection
-            self.window.after_idle(self._show_connections)
 
     def run(self):
         self.window.mainloop()
@@ -157,7 +165,7 @@ class App(callback.ClientCallback):
         self._rebuild_recent_menu()
         self.file_menu.add_separator()
         self.file_menu.add_command(
-            label="Connections…", command=self._show_connections
+            label="Find Servers on Network…", command=self._show_finder
         )
         self.saved_menu = tkinter.Menu(self.file_menu)
         self.file_menu.add_cascade(
@@ -247,23 +255,24 @@ class App(callback.ClientCallback):
             self.saved_menu.add_command(
                 label=conn.name, command=lambda c=conn: self._connect_saved(c)
             )
-        if saved:
-            self.saved_menu.add_separator()
-        self.saved_menu.add_command(
-            label="Manage Connections…", command=self._show_connections
+        if not saved:
+            self.saved_menu.add_command(label="None", state=tkinter.DISABLED)
+
+    def _show_finder(self):
+        if self.finder is not None and self.finder.winfo_exists():
+            self.finder.deiconify()
+            self.finder.lift()
+            self.finder.focus_force()
+            return
+        self.finder = finder.FindServersWindow(
+            self.window,
+            on_connect=self._connect,
+            on_saved=self._on_found_saved,
         )
 
-    def _show_connections(self):
-        if self.manager is not None and self.manager.winfo_exists():
-            self.manager.deiconify()
-            self.manager.lift()
-            self.manager.focus_force()
-            return
-        self.manager = connections.ConnectionManager(
-            self.window,
-            on_connect=self._connect_saved,
-            on_change=self._rebuild_saved_menu,
-        )
+    def _on_found_saved(self, connection):
+        self._rebuild_saved_menu()
+        self.panel.refresh(connection.name)
 
     def _save_connection(self):
         if self.rfb is None:
@@ -290,8 +299,7 @@ class App(callback.ClientCallback):
         )
         if dialog.result:
             self._rebuild_saved_menu()
-            if self.manager is not None and self.manager.winfo_exists():
-                self.manager.refresh(dialog.result.name)
+            self.panel.refresh(dialog.result.name)
 
     def _add_to_recent(self, display_name, address):
         data = prefs.load_prefs()
@@ -363,70 +371,53 @@ class App(callback.ClientCallback):
         self.scale = 1.0 if scale is None else scaling.clamp_scale(scale)
         self.fit_var.set(self.fit)
 
-        self.window.config(cursor="watch")
-        try:
-            rfb = self._authenticate(hostname, port, username)
-        finally:
-            self.window.config(cursor="")
-        if rfb is None:
-            return
+        self._cancel_attempt()
+        self.attempt = connecting.ConnectionAttempt(
+            self, address, hostname, port, username
+        )
+        self.attempt.start()
 
-        self.rfb = rfb
-        self.address = address
-        self._on_connected()
+    def _cancel_attempt(self):
+        """Abandon the connection being made, if any."""
+        if self.attempt is not None:
+            self.attempt.cancel()
 
-    def _authenticate(self, hostname, port, username):
-        """Connect and authenticate, prompting for credentials.
+    def _attempt_finished(self, attempt, rfb):
+        """Called by the attempt once it has connected, failed or stopped.
 
-        :returns: the connected client or None
+        :param rfb: the connected client, or None
         """
-        while True:
-            rfb = client.Client(self, shared=self.shared)
-            try:
-                sec_type = rfb.connect(hostname, port)
-                password = None
-                if sec_type == sec_types.SecTypes.VNC_AUTH:
-                    password = simpledialog.askstring(
-                        "Authentication",
-                        f"Password for {hostname}:",
-                        show="*",
-                        parent=self.window,
-                    )
-                    if password is None:
-                        rfb.close()
-                        return None
-                elif sec_type == sec_types.SecTypes.DIFFIE_HELLMAN_AUTH:
-                    dialog = login.LoginDialog(
-                        self.window,
-                        title=f"Log in to {hostname}",
-                        username=username,
-                    )
-                    if dialog.username is None:
-                        rfb.close()
-                        return None
-                    username, password = dialog.username, dialog.password
-                    self.username = username
-                rfb.authenticate(username=username, password=password)
-                return rfb
-            except auth_exception.AuthException as exc:
-                rfb.close()
-                if not messagebox.askretrycancel(
-                    title="Authentication failed", message=str(exc)
-                ):
-                    return None
-            except (OSError, errors.RFBError) as exc:
-                LOG.debug("Connection failed", exc_info=True)
-                rfb.close()
-                message = getattr(exc, "strerror", None) or str(exc)
-                messagebox.showerror(
-                    title="Unable to connect",
-                    message=f"Unable to connect to {hostname}:{port}",
-                    detail=message,
-                )
-                return None
+        if self.attempt is attempt:
+            self.attempt = None
+        if rfb is not None:
+            self.rfb = rfb
+            self.address = attempt.address
+            self._on_connected()
+
+    def _show_panel(self):
+        """Show the list of connections in the main window."""
+        self.frame.pack_forget()
+        self.window.title(APP_NAME)
+        self.panel.refresh(self.panel.selected_name())
+        self.panel.pack(expand=True, fill=tkinter.BOTH)
+        self.window.minsize(*PANEL_MIN_SIZE)
+        self.window.maxsize(
+            self.window.winfo_screenwidth(), self.window.winfo_screenheight()
+        )
+        width, height = PANEL_SIZE
+        x = max(0, self.window.winfo_screenwidth() // 2 - width // 2)
+        y = max(0, self.window.winfo_screenheight() // 2 - height // 2)
+        self.window.geometry(f"{width}x{height}+{x}+{y}")
+        self.panel.tree.focus_set()
+
+    def _show_screen(self):
+        """Show the remote screen in the main window."""
+        self.panel.pack_forget()
+        self.frame.pack(expand=True, fill=tkinter.BOTH)
 
     def _on_connected(self):
         rfb = self.rfb
+        self._show_screen()
         self.window.title(rfb.display_name or self.address)
         self._setup_display(rfb.fb_width, rfb.fb_height)
 
@@ -489,12 +480,12 @@ class App(callback.ClientCallback):
         with self._dirty_lock:
             self._dirty_box = None
 
-        self.window.title(APP_NAME)
         self._show_scrollbars(False)
-        self._set_window_size(DEFAULT_WIDTH, DEFAULT_HEIGHT)
         self._update_menu_state()
+        self._show_panel()
 
     def _quit(self):
+        self._cancel_attempt()
         if self.rfb:
             self._close_connection()
         self.window.after_cancel(self._poll_job)

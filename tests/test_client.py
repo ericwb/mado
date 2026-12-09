@@ -424,3 +424,81 @@ def test_slow_server_init_is_tolerated():
     rfb.no_auth()
     server.join()
     rfb.close()
+
+
+# ----------------------------------------------------------------------
+# Cancelling a connection from another thread
+
+
+def _close_after(rfb, delay):
+    timer = threading.Timer(delay, rfb.close)
+    timer.start()
+    return timer
+
+
+def test_close_cancels_waiting_for_greeting():
+    """A server that accepts but never speaks can be abandoned."""
+    release = threading.Event()
+
+    def script(_conn):
+        release.wait(10)
+
+    server = FakeServer(script)
+    rfb = client.Client(RecordingCallback())
+    _close_after(rfb, 0.3)
+    start = time.monotonic()
+    with pytest.raises((OSError, errors.RFBError)):
+        rfb.connect("127.0.0.1", server.port, timeout=10)
+    assert time.monotonic() - start < 3
+    release.set()
+    server.join()
+
+
+def test_close_cancels_waiting_for_server_init():
+    """Logged in, but the session never starts: Cancel ends the wait."""
+    release = threading.Event()
+
+    def script(conn):
+        conn.handshake()
+        conn.send(struct.pack("!I", 0))
+        conn.recv(1)  # ClientInit
+        release.wait(10)
+
+    rfb, server, callback = run(script)
+    _close_after(rfb, 0.3)
+    start = time.monotonic()
+    with pytest.raises((OSError, errors.RFBError)):
+        rfb.no_auth()
+    assert time.monotonic() - start < 3
+    assert rfb.closed
+    release.set()
+    server.join()
+    assert callback.events.empty()
+
+
+def test_close_during_tcp_connect(monkeypatch):
+    """close() while the TCP connection is still being made."""
+    server = FakeServer(lambda conn: None)
+    rfb = client.Client(RecordingCallback())
+    made = []
+    real_create = client.socket.create_connection
+
+    def create_connection(*args, **kwargs):
+        rfb.close()  # the user cancels before the connection is made
+        sock = real_create(*args, **kwargs)
+        made.append(sock)
+        return sock
+
+    monkeypatch.setattr(client.socket, "create_connection", create_connection)
+    with pytest.raises(errors.ConnectionCancelled):
+        rfb.connect("127.0.0.1", server.port, timeout=5)
+    assert made[0].fileno() == -1  # the late socket was closed
+    assert rfb.sock is None
+    server.join()
+
+
+def test_connect_after_close_is_refused():
+    rfb = client.Client(RecordingCallback())
+    rfb.close()
+    with pytest.raises(errors.ConnectionCancelled):
+        rfb.connect("127.0.0.1", 9)

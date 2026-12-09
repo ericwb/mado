@@ -13,13 +13,22 @@ To run:
 python main.py
 ```
 
-Save the servers you use with File > Connections… (or File > Save
-Connection… while connected).  Each saved connection remembers its address,
-an optional username, its zoom and whether to share the session.  Pick one
-from the Connections window, File > Saved Connections, or by name:
+Started without an address, Mado opens on your saved connections; it
+returns to them whenever a connection is closed.  Add servers with New… or
+with File > Save Connection… while connected.  Each saved connection
+remembers its address, an optional username, its zoom and whether to share
+the session.  Connect with a double-click, File > Saved Connections, or by
+name:
 ```bash
 python main.py "Office iMac"
 ```
+
+To look for servers, use File > Find Servers on Network… or the Find on
+Network… button below your saved connections.  Mado lists servers that announce
+themselves with Bonjour (such as macOS Screen Sharing) and scans your local
+networks on ports 5900–5903 for any others.  The scan only reads each
+server's greeting; it never tries to log in.  Connect to a server from the
+list or save it as a connection.
 
 Or connect to any address straight away (add `--debug` for protocol
 logging):
