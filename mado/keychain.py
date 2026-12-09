@@ -68,6 +68,10 @@ def _run(args, stdin=None):
         text=True,
         timeout=TIMEOUT,
         check=False,
+        # Without a controlling terminal security reads the password from
+        # stdin; with one (mado started from a shell) it would prompt on
+        # the terminal instead and never finish
+        start_new_session=True,
     )
 
 

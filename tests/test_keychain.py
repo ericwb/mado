@@ -145,3 +145,17 @@ def test_server_passwords_default_to_local_user(security, monkeypatch):
     keychain.set_password("myhost", "vnc")
     assert keychain.forget_server("myhost")
     assert security.items == {}
+
+
+def test_security_runs_without_the_terminal(monkeypatch):
+    # With a controlling terminal, security prompts on it for the password
+    # instead of reading stdin, and mado hangs until the timeout
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(kwargs)
+        return subprocess.CompletedProcess(args, 44, "", "")
+
+    monkeypatch.setattr(keychain.subprocess, "run", fake_run)
+    keychain._run(["find-generic-password"])
+    assert calls[0]["start_new_session"] is True
