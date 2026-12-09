@@ -19,6 +19,7 @@ from mado.rfb import address as rfb_address
 from mado.rfb import callback
 from mado.rfb import key_event
 from mado.rfb import pointer_event
+from mado.ui import app_icon
 from mado.ui import connecting
 from mado.ui import connections
 from mado.ui import finder
@@ -91,6 +92,7 @@ class App(callback.ClientCallback):
         # Create the main window
         self.window = tkinter.Tk()
         self.window.title(APP_NAME)
+        self.icon = app_icon.set_app_icon(self.window)
         self.window.protocol("WM_DELETE_WINDOW", self._quit)
         self.window.createcommand("tk::mac::Quit", self._quit)
         # vnc:// links opened by macOS
