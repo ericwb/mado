@@ -1,6 +1,7 @@
 # Copyright © 2026 Eric Brown
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+import concurrent.futures
 import ipaddress
 import socket
 import struct
@@ -235,6 +236,41 @@ def test_probe(servers):
     )
     assert discovery.probe("127.0.0.1", servers(b"SSH-2.0-x\r\n").port) is None
     assert discovery.probe("127.0.0.1", _closed_port()) is None
+
+
+def test_check(servers):
+    online = discovery.Reachability.ONLINE
+    assert discovery.check(
+        "127.0.0.1", servers(b"RFB 003.889\n").port, timeout=1
+    ) == (online, "3.889")
+    # Something answered, but it is not VNC.  Each waits out the read
+    # timeout, so check them together
+    ports = [servers(g).port for g in (b"SSH-2.0-x\r\n", b"", b"RFB 003")]
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        results = pool.map(
+            lambda port: discovery.check("127.0.0.1", port, timeout=1), ports
+        )
+        assert list(results) == [(discovery.Reachability.NOT_VNC, None)] * 3
+    # Nothing answered
+    assert discovery.check("127.0.0.1", _closed_port(), timeout=1) == (
+        discovery.Reachability.OFFLINE,
+        None,
+    )
+
+
+def test_check_timeout_and_bad_names_are_offline(monkeypatch):
+    def fail(error):
+        def connect(*_args):
+            raise error
+
+        return connect
+
+    for error in (TimeoutError(), socket.gaierror(8, "nodename")):
+        monkeypatch.setattr(socket, "create_connection", fail(error))
+        assert discovery.check("nowhere.invalid", 5900) == (
+            discovery.Reachability.OFFLINE,
+            None,
+        )
 
 
 def test_probe_host_skips_ports_after_timeout(monkeypatch):

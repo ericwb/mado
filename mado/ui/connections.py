@@ -8,8 +8,10 @@ from tkinter import simpledialog
 from tkinter import ttk
 
 from mado import keychain
+from mado.rfb import discovery
 from mado.ui import prefs
 from mado.ui import scaling
+from mado.ui import server_status
 
 
 def _same_server(first, second):
@@ -176,6 +178,38 @@ class ConnectionDialog(simpledialog.Dialog):
         return True
 
 
+Reachability = server_status.Reachability
+
+# Dot colour and Status column text for each state
+STATUS_STYLE = {
+    None: ("#d0d0d0", "Checking…"),
+    Reachability.ONLINE: ("#34c759", "Online"),
+    Reachability.NOT_VNC: ("#ffcc00", "Not VNC"),
+    Reachability.OFFLINE: ("#8e8e93", "Offline"),
+}
+
+
+def _dot(master, colour, size=12):
+    """A filled circle, for the status of a connection."""
+    image = tk.PhotoImage(master=master, width=size, height=size)
+    centre = (size - 1) / 2
+    radius = size / 2 - 1.5
+    for y in range(size):
+        for x in range(size):
+            if (x - centre) ** 2 + (y - centre) ** 2 <= radius**2:
+                image.put(colour, (x, y))
+    return image
+
+
+def status_text(reachability, version):
+    """e.g. "Online – Apple Screen Sharing" or "Offline"."""
+    text = STATUS_STYLE[reachability][1]
+    if reachability is Reachability.ONLINE and version:
+        server = discovery.Server("", version=version)
+        return f"{text} – {server.description}"
+    return text
+
+
 class ConnectionsPanel(ttk.Frame):  # pylint: disable=too-many-ancestors
     """The list of saved connections, shown in the main window whenever
     mado is not connected."""
@@ -190,9 +224,17 @@ class ConnectionsPanel(ttk.Frame):  # pylint: disable=too-many-ancestors
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
 
+        # Whether each address answers, from the status monitor
+        self.statuses = {}
+        self.dots = {
+            state: _dot(self, colour)
+            for state, (colour, _text) in STATUS_STYLE.items()
+        }
+        self.monitor = server_status.StatusMonitor(self, self._set_status)
+
         self.tree = ttk.Treeview(
             frame,
-            columns=("address", "username", "zoom"),
+            columns=("address", "username", "zoom", "status"),
             selectmode="browse",
             height=10,
         )
@@ -200,10 +242,12 @@ class ConnectionsPanel(ttk.Frame):  # pylint: disable=too-many-ancestors
         self.tree.heading("address", text="Address")
         self.tree.heading("username", text="Username")
         self.tree.heading("zoom", text="Zoom")
+        self.tree.heading("status", text="Status")
         self.tree.column("#0", width=180)
         self.tree.column("address", width=160)
         self.tree.column("username", width=100)
         self.tree.column("zoom", width=90)
+        self.tree.column("status", width=170)
         self.tree.grid(row=0, column=0, sticky=tk.NSEW)
         scrollbar = ttk.Scrollbar(
             frame, orient=tk.VERTICAL, command=self.tree.yview
@@ -244,6 +288,8 @@ class ConnectionsPanel(ttk.Frame):  # pylint: disable=too-many-ancestors
         self.tree.bind("<Delete>", lambda _e: self.delete())
         self.tree.bind("<BackSpace>", lambda _e: self.delete())
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._update())
+        # Check straight away when the window comes back from the Dock
+        self.bind("<Map>", lambda _e: self.monitor.check_now())
 
         self.refresh()
 
@@ -251,17 +297,23 @@ class ConnectionsPanel(ttk.Frame):  # pylint: disable=too-many-ancestors
         self.connections = {c.name: c for c in prefs.load_connections()}
         self.tree.delete(*self.tree.get_children())
         for name, conn in self.connections.items():
+            reachability, version = self.statuses.get(
+                conn.address, (None, None)
+            )
             self.tree.insert(
                 "",
                 tk.END,
                 iid=name,
                 text=name,
+                image=self.dots[reachability],
                 values=(
                     conn.address,
                     conn.username,
                     scaling.zoom_label(conn.scale),
+                    status_text(reachability, version),
                 ),
             )
+        self.monitor.update(self._addresses())
         children = self.tree.get_children()
         if select in self.connections:
             target = select
@@ -276,6 +328,31 @@ class ConnectionsPanel(ttk.Frame):  # pylint: disable=too-many-ancestors
         else:
             self.hint.grid()
         self._update()
+
+    # ------------------------------------------------------------------
+    # Which servers are online
+
+    def start_monitoring(self):
+        """Check the servers now and every minute while shown."""
+        self.monitor.start(self._addresses())
+
+    def stop_monitoring(self):
+        self.monitor.stop()
+
+    def _addresses(self):
+        return {conn.address for conn in self.connections.values()}
+
+    def _set_status(self, address, reachability, version):
+        self.statuses[address] = (reachability, version)
+        for name, conn in self.connections.items():
+            if conn.address != address or not self.tree.exists(name):
+                continue
+            self.tree.item(name, image=self.dots[reachability])
+            self.tree.set(name, "status", status_text(reachability, version))
+
+    def destroy(self):
+        self.monitor.stop()
+        super().destroy()
 
     def selected(self):
         selection = self.tree.selection()

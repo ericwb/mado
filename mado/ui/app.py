@@ -36,7 +36,7 @@ APP_VERSION = mado.__version__
 DEFAULT_WIDTH = 640
 DEFAULT_HEIGHT = 480
 # Size of the main window while it shows the list of connections
-PANEL_SIZE = (620, 380)
+PANEL_SIZE = (780, 380)
 PANEL_MIN_SIZE = (440, 260)
 
 # How often the UI thread picks up events from the network thread (ms)
@@ -341,6 +341,7 @@ class App(callback.ClientCallback):
         self.window.title(APP_NAME)
         self.panel.refresh(self.panel.selected_name())
         self.panel.pack(expand=True, fill=tkinter.BOTH)
+        self.panel.start_monitoring()
         self.window.minsize(*PANEL_MIN_SIZE)
         self.window.maxsize(
             self.window.winfo_screenwidth(), self.window.winfo_screenheight()
@@ -353,6 +354,7 @@ class App(callback.ClientCallback):
 
     def _show_screen(self):
         """Show the remote screen in the main window."""
+        self.panel.stop_monitoring()
         self.panel.pack_forget()
         self.frame.pack(expand=True, fill=tkinter.BOTH)
 
@@ -431,6 +433,7 @@ class App(callback.ClientCallback):
         if self.rfb:
             self._close_connection()
         self.window.after_cancel(self._poll_job)
+        self.panel.stop_monitoring()
         self.window.destroy()
 
     # ------------------------------------------------------------------
