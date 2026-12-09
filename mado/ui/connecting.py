@@ -12,9 +12,9 @@ import logging
 import threading
 import tkinter as tk
 from tkinter import messagebox
-from tkinter import simpledialog
 from tkinter import ttk
 
+from mado import keychain
 from mado.rfb import auth_exception
 from mado.rfb import client
 from mado.rfb import sec_types
@@ -160,6 +160,11 @@ class ConnectionAttempt:
         self._job = None
         self.cancelled = False
         self.finished = False
+        # Keychain state: the username of a remembered password in use,
+        # credentials to remember once logged in, and a note for the prompt
+        self._saved_user = None
+        self._to_remember = None
+        self._note = None
 
     @property
     def target(self):
@@ -251,36 +256,72 @@ class ConnectionAttempt:
         )
 
     def _ask_credentials(self, sec_type):
-        """Prompt for what the security type needs.
+        """Find or prompt for what the security type needs.
+
+        A password remembered in the Keychain is used without asking.
 
         :returns: (username, password), or None if the user cancelled
         """
-        parent = self.app.window
-        if sec_type == sec_types.SecTypes.VNC_AUTH:
-            password = simpledialog.askstring(
-                "Authentication",
-                f"Password for {self.hostname}:",
-                show="*",
-                parent=parent,
-            )
-            if password is None:
-                return None
-            return self.username, password
-        if sec_type == sec_types.SecTypes.DIFFIE_HELLMAN_AUTH:
+        self._saved_user = None
+        self._to_remember = None
+        if sec_type not in (
+            sec_types.SecTypes.VNC_AUTH,
+            sec_types.SecTypes.DIFFIE_HELLMAN_AUTH,
+        ):
+            return self.username, None
+        # VNC passwords are per server, Apple logins per user
+        apple = sec_type == sec_types.SecTypes.DIFFIE_HELLMAN_AUTH
+        key_user = self.username if apple else None
+
+        saved = keychain.get_password(self.address, key_user)
+        if saved is not None:
+            self._saved_user = key_user or ""
+            return self.username, saved
+
+        note, self._note = self._note, None
+        can_remember = keychain.available()
+        if apple:
             dialog = login.LoginDialog(
-                parent,
+                self.app.window,
                 title=f"Log in to {self.hostname}",
                 username=self.username,
+                message=note,
+                can_remember=can_remember,
             )
-            if dialog.username is None:
-                return None
+        else:
+            dialog = login.PasswordDialog(
+                self.app.window,
+                title=f"Password for {self.hostname}",
+                message=note,
+                can_remember=can_remember,
+            )
+        if dialog.password is None:
+            return None
+        if apple:
             self.username = self.app.username = dialog.username
-            return dialog.username, dialog.password
-        return self.username, None
+        if dialog.remember:
+            self._to_remember = (
+                dialog.username if apple else None,
+                dialog.password,
+            )
+        return self.username, dialog.password
 
     def _on_authenticated(self, _result, error):
         if isinstance(error, auth_exception.AuthException):
             self._drop_client()
+            if self._saved_user is not None:
+                # The remembered password is out of date: forget it and
+                # ask again on a fresh connection
+                keychain.delete_password(
+                    self.address, self._saved_user or None
+                )
+                self._note = (
+                    "The password saved in your Keychain was not "
+                    "accepted, so it has been removed.  Enter the password "
+                    "again."
+                )
+                self._connect()
+                return
             self.window.suspend()
             if messagebox.askretrycancel(
                 title="Authentication failed", message=str(error)
@@ -292,6 +333,10 @@ class ConnectionAttempt:
         if error is not None:
             self._failed(error)
             return
+        if self._to_remember is not None:
+            username, password = self._to_remember
+            if not keychain.set_password(self.address, password, username):
+                LOG.warning("Could not save the password to the Keychain")
         rfb, self.client = self.client, None
         events = self.events
         self._finish(rfb)
