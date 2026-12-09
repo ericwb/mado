@@ -7,8 +7,23 @@ from tkinter import messagebox
 from tkinter import simpledialog
 from tkinter import ttk
 
+from mado import keychain
 from mado.ui import prefs
 from mado.ui import scaling
+
+
+def _same_server(first, second):
+    """Whether two connections are to the same server.
+
+    The server's VNC password is shared by every connection to it, so its
+    passwords are kept while any connection to it remains.
+    """
+    try:
+        return keychain.account(first.address) == keychain.account(
+            second.address
+        )
+    except ValueError:
+        return False
 
 
 def center_window(window, parent, min_width=0, min_height=0):
@@ -95,8 +110,39 @@ class ConnectionDialog(simpledialog.Dialog):
             text="Share the screen with other viewers",
             variable=self.shared_var,
         ).grid(row=6, column=1, sticky=tk.W, padx=4, pady=2)
+
+        if keychain.available() and conn.address:
+            self._password_row(master, 7)
         master.columnconfigure(1, weight=1)
         return self.name_entry if not conn.name else self.address_entry
+
+    def _password_row(self, master, row):
+        """Show whether a password is remembered, with a Forget button."""
+        conn = self.connection
+        tk.Label(master, text="Password:").grid(
+            row=row, column=0, sticky=tk.W, padx=4, pady=2
+        )
+        frame = tk.Frame(master)
+        frame.grid(row=row, column=1, sticky=tk.W, padx=4, pady=2)
+        self.password_status = tk.Label(frame)
+        self.password_status.pack(side=tk.LEFT)
+        self.forget_button = ttk.Button(
+            frame, text="Forget", command=self._forget_password
+        )
+        if keychain.has_server_password(conn.address, conn.username):
+            self.password_status.config(text="Saved in Keychain")
+            self.forget_button.pack(side=tk.LEFT, padx=(8, 0))
+        else:
+            self.password_status.config(
+                text="Not saved (tick “Remember password” when you log in)",
+                foreground="gray",
+            )
+
+    def _forget_password(self):
+        conn = self.connection
+        keychain.forget_server(conn.address, conn.username)
+        self.password_status.config(text="Forgotten", foreground="gray")
+        self.forget_button.pack_forget()
 
     def _build(self):
         return prefs.Connection(
@@ -276,6 +322,10 @@ class ConnectionsPanel(ttk.Frame):  # pylint: disable=too-many-ancestors
             parent=self.winfo_toplevel(),
         ):
             prefs.delete_connection(conn.name)
+            # Forget its passwords unless another connection uses them
+            others = prefs.load_connections()
+            if not any(_same_server(conn, other) for other in others):
+                keychain.forget_server(conn.address, conn.username)
             self._changed()
 
     def connect(self):

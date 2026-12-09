@@ -47,6 +47,14 @@ name:
 python main.py "Office iMac"
 ```
 
+To skip the password prompt next time, tick **Remember password in
+Keychain** when you log in.  The password is kept in your macOS login
+keychain (as a "Mado" item), never in Mado's preferences, and is saved only
+after a successful login.  If it stops working, for example because it was
+changed on the server, Mado removes it and asks again.  To forget it, edit
+the connection and click **Forget**; deleting a connection also removes its
+password unless another connection uses the same server.
+
 To look for servers, use File > Find Servers on Network… or the Find on
 Network… button below your saved connections.  Mado lists servers that announce
 themselves with Bonjour (such as macOS Screen Sharing) and scans your local
