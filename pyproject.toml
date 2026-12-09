@@ -1,0 +1,8 @@
+[build-system]
+requires = ["setuptools>=64", "setuptools_scm>=8"]
+build-backend = "setuptools.build_meta"
+
+# The version comes from the latest git tag, e.g. tag 1.2.0 builds 1.2.0 and
+# later commits build 1.2.1.devN+g<hash>.
+[tool.setuptools_scm]
+version_file = "mado/_version.py"

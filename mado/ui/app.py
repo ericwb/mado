@@ -13,6 +13,7 @@ from tkinter import simpledialog
 from PIL import Image
 from PIL import ImageTk
 
+import mado
 from mado.rfb import address as rfb_address
 from mado.rfb import auth_exception
 from mado.rfb import callback
@@ -30,7 +31,7 @@ from mado.ui import scaling
 LOG = logging.getLogger(__name__)
 
 APP_NAME = "Mado"
-APP_VERSION = "1.0.0"
+APP_VERSION = mado.__version__
 DEFAULT_WIDTH = 640
 DEFAULT_HEIGHT = 480
 
