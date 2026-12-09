@@ -79,6 +79,12 @@ python main.py myhost:5905     # port 5905
 python main.py [fe80::1]:5900  # IPv6
 ```
 
+If something goes wrong, Help > **Show Log** shows Mado's recent messages
+(the last 1,000), with buttons to copy them or save them to a file, for
+example to attach to a bug report.  Turn on Help > **Debug Logging** (or the
+checkbox in the log window) to include protocol details, then try again; it
+stays on until you turn it off or quit.  Passwords are never logged.
+
 ## Build the app
 
 To build Mado.app and package it as a disk image:
@@ -95,7 +101,8 @@ You can run the built app like so:
 ```bash
 open dist/Mado.app
 ```
-Alternatively you can run in a debug mode with console logging like so:
+Alternatively, run it from a terminal to see warnings and errors there
+(Help > Show Log has more):
 
 ```bash
 open dist/Mado.app/Contents/MacOS/Mado
