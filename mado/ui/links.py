@@ -58,10 +58,14 @@ def open_url(app, url):
 def set_vnc_links(app, use_mado):
     """Make Mado, or Screen Sharing, open vnc:// links."""
     target = url_handler.BUNDLE_ID if use_mado else url_handler.SCREEN_SHARING
-    if not url_handler.set_default(target):
-        messagebox.showerror(
-            title="Unable to change which app opens vnc:// links",
-            message="macOS did not accept the change.",
-            detail="See Help > Show Log for details.",
-        )
+    if url_handler.set_default(target):
+        # Launch Services records the change in the background, so reading
+        # it back straight away can still give the old handler
+        app.vnc_links_var.set(use_mado)
+        return
+    messagebox.showerror(
+        title="Unable to change which app opens vnc:// links",
+        message="macOS did not accept the change.",
+        detail="See Help > Show Log for details.",
+    )
     app.vnc_links_var.set(url_handler.is_default())
