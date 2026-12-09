@@ -78,6 +78,8 @@ def test_negotiate_version_rejects(bad):
 
 def test_no_auth_and_message_loop():
     done = threading.Event()
+    # The test has seen the name from ServerInit, before it is changed
+    name_checked = threading.Event()
     received = {}
 
     def script(conn):
@@ -102,6 +104,7 @@ def test_no_auth_and_message_loop():
         conn.send(struct.pack("!BxHH", 1, 0, 1) + struct.pack("!HHH", 1, 2, 3))
 
         # Pseudo encodings with an open ended (LastRect) update
+        name_checked.wait(5)
         conn.send(
             struct.pack("!BxH", 0, 0xFFFF)
             + rect_header(0, 0, 0, 0, -307)
@@ -124,6 +127,7 @@ def test_no_auth_and_message_loop():
     rfb, server, callback = run(script, auth=lambda c: c.authenticate())
     try:
         assert rfb.display_name == "desk"
+        name_checked.set()
         assert callback.wait_for("fb_update") == (0, 0, 2, 2)
         assert callback.wait_for("fb_update") == (2, 0, 2, 2)
         assert bytes(rfb.framebuffer.data) == RED * 4 + GREEN * 4
