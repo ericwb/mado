@@ -22,6 +22,7 @@ from mado.rfb import pointer_event
 from mado.ui import connecting
 from mado.ui import connections
 from mado.ui import finder
+from mado.ui import links
 from mado.ui import log_window
 from mado.ui import menus
 from mado.ui import prefs
@@ -88,6 +89,10 @@ class App(callback.ClientCallback):
         self.window.title(APP_NAME)
         self.window.protocol("WM_DELETE_WINDOW", self._quit)
         self.window.createcommand("tk::mac::Quit", self._quit)
+        # vnc:// links opened by macOS
+        self.window.createcommand(
+            "::tk::mac::LaunchURL", lambda url: links.open_url(self, url)
+        )
 
         aqua = self.window.tk.call("tk", "windowingsystem") == "aqua"
         self.aqua = aqua
@@ -133,7 +138,9 @@ class App(callback.ClientCallback):
         self._show_panel()
 
         self._poll_job = self.window.after(POLL_INTERVAL, self._poll)
-        if address:
+        if address and rfb_address.is_vnc_url(address):
+            self.window.after_idle(lambda: links.open_url(self, address))
+        elif address:
             saved = prefs.find_connection(
                 prefs.load_connections(), name=address
             )
@@ -282,7 +289,14 @@ class App(callback.ClientCallback):
     def _connect_saved(self, connection):
         self._connect(connection.address, connection)
 
-    def _connect(self, address, connection=None):
+    def connect_to(self, address, connection=None, username=None):
+        """Connect, with a saved connection's settings if given.
+
+        :param username: overrides the connection's username
+        """
+        self._connect(address, connection, username)
+
+    def _connect(self, address, connection=None, username=None):
         if connection is None:
             # Use saved settings when the address belongs to a connection
             connection = prefs.find_connection(
@@ -302,12 +316,12 @@ class App(callback.ClientCallback):
             self.shared = connection.shared
             scale = connection.scale
             self.remote_resize.reset(connection.resize_remote)
-            username = connection.username or getpass.getuser()
+            username = username or connection.username or getpass.getuser()
         else:
             self.shared = self.default_shared
             scale = self.default_scale
             self.remote_resize.reset(False)
-            username = getpass.getuser()
+            username = username or getpass.getuser()
         self.fit = scale is None
         self.scale = 1.0 if scale is None else scaling.clamp_scale(scale)
         self.fit_var.set(self.fit)
@@ -936,7 +950,8 @@ def main(argv=None):
     parser.add_argument(
         "address",
         nargs="?",
-        help="server to connect to (host, host:display or host:port)",
+        help="server to connect to: host, host:display, host:port, "
+        "a vnc:// URL or the name of a saved connection",
     )
     parser.add_argument(
         "--debug", action="store_true", help="enable debug logging"

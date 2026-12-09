@@ -16,6 +16,14 @@ OPTIONS = {
     "plist": {
         "CFBundleName": "Mado",
         "CFBundleIdentifier": "com.github.mado",
+        # Mado can open vnc:// links; Screen Sharing stays the default
+        # until the user chooses Mado > Open vnc:// Links in Mado
+        "CFBundleURLTypes": [
+            {
+                "CFBundleURLName": "VNC server",
+                "CFBundleURLSchemes": ["vnc"],
+            }
+        ],
         "NSHumanReadableCopyright": "Copyright © 2020-2026 Eric Brown",
     },
 }

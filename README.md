@@ -85,6 +85,18 @@ python main.py myhost:5905     # port 5905
 python main.py [fe80::1]:5900  # IPv6
 ```
 
+You can also connect with a `vnc://` link, such as
+`vnc://imac.local`, `vnc://eric@imac.local` or `vnc://10.0.0.5:5901`
+(in a link the number after the colon is always a TCP port).  Give one on
+the command line, or send one to the app with
+`open -a Mado vnc://imac.local`.  A saved connection for the same server
+supplies its settings.  Any password in a link is ignored.
+
+macOS opens `vnc://` links in Screen Sharing.  To have Mado open them
+instead, including links you click and Finder's Go > Connect to Server,
+choose Mado > **Open vnc:// Links in Mado** in the app; choose it again to
+give them back to Screen Sharing.
+
 If something goes wrong, Help > **Show Log** shows Mado's recent messages
 (the last 1,000), with buttons to copy them or save them to a file, for
 example to attach to a bug report.  Turn on Help > **Debug Logging** (or the
