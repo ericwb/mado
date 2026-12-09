@@ -11,6 +11,13 @@ APP = ["main.py"]
 DATA_FILES = []
 OPTIONS = {
     "iconfile": os.path.join("icons", "mado.icns"),
+    # cryptography loads its C bindings indirectly, so py2app misses them
+    "includes": ["_cffi_backend"],
+    "plist": {
+        "CFBundleName": "Mado",
+        "CFBundleIdentifier": "com.github.mado",
+        "NSHumanReadableCopyright": "Copyright © 2020-2026 Eric Brown",
+    },
 }
 
 # The version follows the git release tags (see pyproject.toml).  macOS
@@ -20,10 +27,9 @@ try:
     from setuptools_scm import get_version
 
     _release = re.match(r"\d+(\.\d+)*", get_version()).group(0)
-    OPTIONS["plist"] = {
-        "CFBundleShortVersionString": _release,
-        "CFBundleVersion": _release,
-    }
+    OPTIONS["plist"].update(
+        CFBundleShortVersionString=_release, CFBundleVersion=_release
+    )
 except (ImportError, LookupError, AttributeError):
     pass
 

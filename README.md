@@ -99,13 +99,25 @@ pytest            # unit and protocol tests (no GUI or server needed)
 tox -e pep8       # flake8 and pylint
 ```
 
+GitHub Actions runs the tests on macOS and Linux with Python 3.12 to 3.15
+and lints every push and pull request.  Pull requests also build Mado.app
+and check that it starts and connects (`python tools/smoke_app.py
+dist/Mado.app` does the same locally).
+
 The version comes from git tags via
 [setuptools_scm](https://setuptools-scm.readthedocs.io/).  To release,
-tag the commit and push the tag:
+publish a release on GitHub with a new tag such as `v1.1.0`, or push a
+tag:
 
 ```bash
-git tag -a 1.1.0 -m "Mado 1.1.0"
-git push origin 1.1.0
+git tag -a v1.1.0 -m "Mado 1.1.0"
+git push origin v1.1.0
 ```
+
+Either way the Build app workflow builds Mado.app and attaches it to the
+release as `Mado-1.1.0-macos-arm64.zip`, creating the release for a bare
+tag.  The app is signed ad hoc rather than with a Developer ID, so the
+first time it is opened macOS asks to confirm it in System Settings >
+Privacy & Security.
 
 Untagged commits get a development version such as `1.1.1.dev3+g1234abc`.
