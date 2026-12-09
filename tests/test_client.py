@@ -14,9 +14,11 @@ from cryptography.hazmat.primitives.ciphers import modes
 
 from mado.rfb import auth_exception
 from mado.rfb import client
+from mado.rfb import desktop_size
 from mado.rfb import errors
 from mado.rfb import sec_result
 from mado.rfb import sec_types
+from mado.rfb.desktop_size import Screen
 from tests.helpers import FakeServer
 from tests.helpers import pixel
 from tests.helpers import RecordingCallback
@@ -502,3 +504,80 @@ def test_connect_after_close_is_refused():
     rfb.close()
     with pytest.raises(errors.ConnectionCancelled):
         rfb.connect("127.0.0.1", 9)
+
+
+# ----------------------------------------------------------------------
+# ExtendedDesktopSize and SetDesktopSize
+
+
+def _extended_desktop_size(reason, status, width, height, screens):
+    return (
+        struct.pack("!BxH", 0, 1)
+        + rect_header(reason, status, width, height, -308)
+        + desktop_size.pack_layout(screens)
+    )
+
+
+def test_set_desktop_size():
+    received = {}
+    step = threading.Event()
+
+    def script(conn):
+        conn.handshake()
+        conn.send(struct.pack("!I", 0))
+        conn.server_init(width=4, height=2)
+        # The initial reply that shows the server supports resizing
+        conn.send(
+            _extended_desktop_size(0, 0, 4, 2, [Screen(7, 0, 0, 4, 2, 1)])
+        )
+        conn.recv_update_request()
+        step.wait(5)
+        received["request"] = conn.recv(8 + 16)
+        # Accept it
+        conn.send(
+            _extended_desktop_size(1, 0, 8, 6, [Screen(7, 0, 0, 8, 6, 1)])
+        )
+        received["after_resize"] = conn.recv_update_request()
+        received["second"] = conn.recv(8 + 16)
+        # Refuse the next one; the size stays the same
+        conn.send(
+            _extended_desktop_size(1, 1, 8, 6, [Screen(7, 0, 0, 8, 6, 1)])
+        )
+        conn.recv_update_request()
+
+    rfb, server, callback = run(script)
+    try:
+        assert not rfb.can_resize_desktop
+        rfb.no_auth()
+        assert callback.wait_for("fb_resize") == (4, 2)
+        assert rfb.can_resize_desktop
+        assert rfb.screens == [Screen(7, 0, 0, 4, 2, 1)]
+
+        rfb.set_desktop_size(8, 6)
+        step.set()
+        assert callback.wait_for("fb_resize") == (8, 6)
+        assert (rfb.fb_width, rfb.fb_height) == (8, 6)
+
+        rfb.set_desktop_size(16, 12)
+        assert callback.wait_for("desktop_resize_refused") == (
+            desktop_size.Status.PROHIBITED,
+        )
+        server.join()
+        assert (rfb.fb_width, rfb.fb_height) == (8, 6)
+    finally:
+        rfb.close()
+
+    # The server's screen id and flags are kept in the request
+    assert received["request"] == struct.pack(
+        "!BxHHBx", 251, 8, 6, 1
+    ) + struct.pack("!IHHHHI", 7, 0, 0, 8, 6, 1)
+    assert received["second"][2:6] == struct.pack("!HH", 16, 12)
+    # After a resize the whole new screen is requested
+    assert received["after_resize"] == (3, 0, 0, 0, 8, 6)
+
+
+def test_set_desktop_size_with_several_screens_is_refused_locally():
+    rfb = client.Client(RecordingCallback())
+    rfb.screens = [Screen(1, 0, 0, 10, 10), Screen(2, 10, 0, 10, 10)]
+    with pytest.raises(ValueError):
+        rfb.set_desktop_size(20, 10)

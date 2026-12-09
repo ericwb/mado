@@ -24,6 +24,7 @@ from mado.rfb import callback as callback_mod
 from mado.rfb import client_init
 from mado.rfb import cut_text
 from mado.rfb import decoders
+from mado.rfb import desktop_size
 from mado.rfb import encodings
 from mado.rfb import errors
 from mado.rfb import fb_update_req
@@ -162,6 +163,10 @@ class Client:
         self.server_pix_format = None
         self.pix_format = pixel_format.CLIENT_PIXEL_FORMAT
         self.display_name = None
+        # ExtendedDesktopSize: whether the server supports it, and its
+        # current screen layout
+        self.can_resize_desktop = False
+        self.screens = []
         self.color_map = {}
         self.button_mask = 0
 
@@ -499,10 +504,26 @@ class Client:
     def _handle_extended_desktop_size(self, rect):
         # rect.x is the reason for the change, rect.y the status.  A non
         # zero status is an error reply to a SetDesktopSize request.
-        count = unsigned8.read(self.reader)
-        util.read_exact(self.reader, 3 + count * 16)
-        if rect.y != 0:
+        screens = desktop_size.read_layout(self.reader)
+        # Servers send one of these once the client says it understands
+        # them, which is how support is known
+        self.can_resize_desktop = True
+        if rect.y != desktop_size.Status.OK:
+            LOG.debug("SetDesktopSize refused, status %d", rect.y)
+            try:
+                status = desktop_size.Status(rect.y)
+            except ValueError:
+                status = desktop_size.Status.PROHIBITED
+            self.callback.desktop_resize_refused(status)
             return False
+        self.screens = screens
+        LOG.debug(
+            "Desktop %dx%d, reason %d, screens %s",
+            rect.width,
+            rect.height,
+            rect.x,
+            screens,
+        )
         with self.framebuffer.lock:
             self.framebuffer.resize(rect.width, rect.height)
         return True
@@ -588,6 +609,21 @@ class Client:
             for _ in range(clicks)
         )
         self._send_quietly(data)
+
+    def set_desktop_size(self, width, height):
+        """Ask the server to resize its desktop to ``width`` x ``height``.
+
+        Only for servers with :attr:`can_resize_desktop`.  The server
+        replies by resizing (``callback.fb_resize``) or refusing
+        (``callback.desktop_resize_refused``).
+
+        :raises ValueError: if the size is out of range, or the desktop has
+            several screens
+        """
+        screens = desktop_size.single_screen(width, height, self.screens)
+        self._send_quietly(
+            desktop_size.pack_set_desktop_size(width, height, screens)
+        )
 
     def client_cut_text(self, text):
         """Send the local clipboard contents to the server."""

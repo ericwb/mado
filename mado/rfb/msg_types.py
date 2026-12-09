@@ -23,3 +23,4 @@ class ClientMessageTypes(IntEnum):
     KEY_EVENT = 4
     POINTER_EVENT = 5
     CLIENT_CUT_TEXT = 6
+    SET_DESKTOP_SIZE = 251  # ExtendedDesktopSize extension

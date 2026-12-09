@@ -67,6 +67,9 @@ class RecordingCallback(callback.ClientCallback):
     def server_cut_text(self, text):
         self._record("server_cut_text", text)
 
+    def desktop_resize_refused(self, status):
+        self._record("desktop_resize_refused", status)
+
     def disconnected(self, error):
         self._record("disconnected", error)
 

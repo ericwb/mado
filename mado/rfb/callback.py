@@ -32,6 +32,12 @@ class ClientCallback:
     def server_cut_text(self, text):
         """The server's clipboard changed."""
 
+    def desktop_resize_refused(self, status):
+        """The server refused a :meth:`Client.set_desktop_size` request.
+
+        :param status: a :class:`mado.rfb.desktop_size.Status`
+        """
+
     def disconnected(self, error):
         """The connection ended.
 

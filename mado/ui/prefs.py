@@ -61,6 +61,8 @@ class Connection:
     # None means zoom to fit, otherwise a fixed zoom factor
     scale: float | None = None
     shared: bool = True
+    # Ask the server to resize its desktop to the window, if it can
+    resize_remote: bool = False
 
     def validate(self):
         """:raises ValueError: if the connection is not usable"""
@@ -74,6 +76,7 @@ class Connection:
             "address": self.address,
             "username": self.username,
             "shared": self.shared,
+            "resize_remote": self.resize_remote,
         }
         # plist cannot store None, so zoom to fit is a missing key
         if self.scale is not None:
@@ -98,6 +101,7 @@ class Connection:
             username=username if isinstance(username, str) else "",
             scale=scale,
             shared=bool(data.get("shared", True)),
+            resize_remote=bool(data.get("resize_remote", False)),
         )
 
 
