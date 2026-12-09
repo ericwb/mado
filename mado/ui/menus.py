@@ -6,6 +6,7 @@ import tkinter
 
 from mado import logbuffer
 from mado import url_handler
+from mado.ui import import_export
 from mado.ui import links
 
 
@@ -54,6 +55,13 @@ def build_menu_bar(app, app_name):
     app._rebuild_saved_menu()
     app.file_menu.add_command(
         label="Save Connection…", command=app._save_connection
+    )
+    app.file_menu.add_command(
+        label="Import Connections…", command=lambda: _import(app)
+    )
+    app.file_menu.add_command(
+        label="Export Connections…",
+        command=lambda: import_export.export_connections(app.window),
     )
     app.file_menu.add_separator()
     app.file_menu.add_command(label="Close", command=app._close_connection)
@@ -117,3 +125,9 @@ def build_menu_bar(app, app_name):
 
     app.window.config(menu=menubar)
     app._update_menu_state()
+
+
+def _import(app):
+    if import_export.import_connections(app.window):
+        app.panel.refresh(app.panel.selected_name())
+        app._rebuild_saved_menu()

@@ -8,6 +8,7 @@ from tkinter import filedialog
 from tkinter import messagebox
 
 from mado import logbuffer
+from mado.ui import panel_position
 
 # How often to look for new messages (ms)
 POLL = 500
@@ -116,13 +117,15 @@ class LogWindow:
         self.top.clipboard_append(self.contents())
 
     def save(self):
-        path = filedialog.asksaveasfilename(
-            parent=self.top,
-            title="Save Log",
-            initialfile="mado.log",
-            defaultextension=".log",
-            filetypes=[("Log files", "*.log"), ("All files", "*")],
-        )
+        # No parent: with one, macOS shows the panel as a sheet that opens
+        # truncated and grows a moment later.  It is centred instead.
+        with panel_position.centered(self.top):
+            path = filedialog.asksaveasfilename(
+                title="Save Log",
+                initialfile="mado.log",
+                defaultextension=".log",
+                filetypes=[("Log files", "*.log"), ("All files", "*")],
+            )
         if not path:
             return
         try:
