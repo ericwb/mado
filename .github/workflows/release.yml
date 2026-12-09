@@ -44,7 +44,7 @@ jobs:
           version=$(python -c "from setuptools_scm import get_version; print(get_version())")
           echo "Version $version (tag: ${TAG:-none})"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "ASSET=Mado-$version-macos-$(uname -m).zip" >> "$GITHUB_ENV"
+          echo "ASSET=Mado-$version-macos-$(uname -m).dmg" >> "$GITHUB_ENV"
       - name: Build Mado.app
         run: python setup.py py2app
       - name: Sign (ad hoc)
@@ -53,11 +53,20 @@ jobs:
           codesign --verify --deep --strict dist/Mado.app
       - name: Check the app runs
         run: python tools/smoke_app.py dist/Mado.app
-      - name: Package
+      - name: Package as a disk image
         run: |
-          ditto -c -k --sequesterRsrc --keepParent dist/Mado.app "$ASSET"
+          tools/make_dmg.sh dist/Mado.app "$ASSET" "Mado $VERSION"
           shasum -a 256 "$ASSET" > "$ASSET.sha256"
           cat "$ASSET.sha256"
+      - name: Check the app runs from the disk image
+        run: |
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$ASSET"
+          codesign --verify --deep --strict "$mount/Mado.app"
+          status=0
+          python tools/smoke_app.py "$mount/Mado.app" || status=$?
+          hdiutil detach "$mount"
+          exit $status
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ASSET }}
