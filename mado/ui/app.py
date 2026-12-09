@@ -22,6 +22,7 @@ from mado.rfb import pointer_event
 from mado.ui import connecting
 from mado.ui import connections
 from mado.ui import finder
+from mado.ui import keyboard
 from mado.ui import links
 from mado.ui import log_window
 from mado.ui import menus
@@ -81,7 +82,9 @@ class App(callback.ClientCallback):
         self.cursor_photo = None
         self.cursor_item = None
         self.cursor_hotspot = (0, 0)
-        self.pressed_keys = set()
+        self.keyboard = keyboard.Keyboard()
+        # The saved connection's Command key setting
+        self.command_key = keyboard.AUTOMATIC
         self.last_clipboard = None
         self.touchpad_scroll = [0, 0]
 
@@ -227,6 +230,9 @@ class App(callback.ClientCallback):
                 scale=None if self.fit else self.scale,
                 shared=self.shared is not False,
                 resize_remote=self.remote_resize.wanted,
+                command_key=keyboard.setting_for(
+                    self.keyboard.map_command, self.rfb.server_version
+                ),
             )
             replacing = None
         else:
@@ -317,11 +323,13 @@ class App(callback.ClientCallback):
             self.shared = connection.shared
             scale = connection.scale
             self.remote_resize.reset(connection.resize_remote)
+            self.command_key = connection.command_key
             username = username or connection.username or getpass.getuser()
         else:
             self.shared = self.default_shared
             scale = self.default_scale
             self.remote_resize.reset(False)
+            self.command_key = keyboard.AUTOMATIC
             username = username or getpass.getuser()
         self.fit = scale is None
         self.scale = 1.0 if scale is None else scaling.clamp_scale(scale)
@@ -376,6 +384,9 @@ class App(callback.ClientCallback):
 
     def _on_connected(self):
         rfb = self.rfb
+        self._set_map_command(
+            keyboard.maps_command(self.command_key, rfb.server_version)
+        )
         self._show_screen()
         self.window.title(rfb.display_name or self.address)
         self._setup_display(rfb.fb_width, rfb.fb_height)
@@ -826,8 +837,7 @@ class App(callback.ClientCallback):
         if keysym is None:
             LOG.debug("Unmapped key: %s", event)
             return "break"
-        self.pressed_keys.add(keysym)
-        self.rfb.key_down(keysym)
+        self.keyboard.press(self.rfb, keysym)
         return "break"
 
     def _on_key_up(self, event):
@@ -836,24 +846,21 @@ class App(callback.ClientCallback):
         )
         if keysym is None:
             return "break"
-        self.pressed_keys.discard(keysym)
-        self.rfb.key_up(keysym)
+        self.keyboard.release(self.rfb, keysym)
         return "break"
 
     def _release_keys(self, rfb):
         """Release held keys so they do not stick on the server."""
-        for keysym in self.pressed_keys:
-            rfb.key_up(keysym)
-        self.pressed_keys.clear()
+        self.keyboard.release_all(rfb)
 
-    def _send_ctrl_alt_del(self):
-        if self.rfb is None:
-            return
-        keys = ("Control_L", "Alt_L", "Delete")
-        for key in keys:
-            self.rfb.key_down(key)
-        for key in reversed(keys):
-            self.rfb.key_up(key)
+    def _set_map_command(self, enabled):
+        """Send the Command key as Control (True) or as Command."""
+        self.keyboard.set_map_command(self.rfb, enabled)
+        self.map_command_var.set(enabled)
+
+    def _send_keys(self, keys):
+        if self.rfb is not None:
+            keyboard.send_shortcut(self.rfb, keys)
 
     def _refresh(self):
         if self.rfb:

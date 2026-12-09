@@ -213,3 +213,33 @@ def pack(down, key):
 def write(writer, down, key):
     writer.write(pack(down, key))
     writer.flush()
+
+
+# ----------------------------------------------------------------------
+# The Command key
+
+META_L, META_R = 0xFFE7, 0xFFE8
+CONTROL_L, CONTROL_R = 0xFFE3, 0xFFE4
+# The Command key is sent as Meta; for other servers it can be Control
+COMMAND_TO_CONTROL = {META_L: CONTROL_L, META_R: CONTROL_R}
+# Shift, Control, Caps Lock, Shift Lock, Meta, Alt, Super, Hyper and
+# AltGr keys
+MODIFIERS = frozenset(range(0xFFE1, 0xFFEF)) | {0xFE03, 0xFF7E}
+
+
+def is_modifier(keysym):
+    return keysym in MODIFIERS
+
+
+def is_command(keysym):
+    return keysym in COMMAND_TO_CONTROL
+
+
+def map_command(keysym):
+    """The keysym to send for a key when Command is mapped to Control."""
+    return COMMAND_TO_CONTROL.get(keysym, keysym)
+
+
+def is_apple_server(server_version):
+    """Whether the RFB greeting (e.g. "RFB 003.889\\n") is Apple's."""
+    return "003.889" in (server_version or "")

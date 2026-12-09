@@ -7,6 +7,7 @@ import tkinter
 from mado import logbuffer
 from mado import url_handler
 from mado.ui import import_export
+from mado.ui import keyboard
 from mado.ui import links
 
 
@@ -14,8 +15,8 @@ def build_menu_bar(app, app_name):
     """Create the menus of an :class:`mado.ui.app.App` and attach them.
 
     Sets ``app.file_menu``, ``recent_menu``, ``saved_menu``, ``conn_menu``,
-    ``view_menu``, ``fit_var``, ``resize_var``, ``debug_var`` and
-    ``vnc_links_var``.
+    ``view_menu``, ``fit_var``, ``resize_var``, ``debug_var``,
+    ``vnc_links_var`` and ``map_command_var``.
     """
     app.window.option_add("*tearOff", False)
     app.window.createcommand("tk::mac::ShowPreferences", app._show_preferences)
@@ -69,9 +70,25 @@ def build_menu_bar(app, app_name):
     # Connection menu
     app.conn_menu = tkinter.Menu(menubar)
     menubar.add_cascade(label="Connection", menu=app.conn_menu)
-    app.conn_menu.add_command(
-        label="Send Ctrl-Alt-Del", command=app._send_ctrl_alt_del
+    send_menu = tkinter.Menu(app.conn_menu)
+    app.conn_menu.add_cascade(menu=send_menu, label="Send Keys")
+    for label, keys in keyboard.SHORTCUTS:
+        send_menu.add_command(
+            label=label, command=lambda k=keys: app._send_keys(k)
+        )
+    function_menu = tkinter.Menu(send_menu)
+    send_menu.add_cascade(menu=function_menu, label="Ctrl-Alt-F1…F12")
+    for label, keys in keyboard.FUNCTION_KEYS:
+        function_menu.add_command(
+            label=label, command=lambda k=keys: app._send_keys(k)
+        )
+    app.map_command_var = tkinter.BooleanVar(value=False)
+    app.conn_menu.add_checkbutton(
+        label="Map Command to Control",
+        variable=app.map_command_var,
+        command=lambda: app._set_map_command(app.map_command_var.get()),
     )
+    app.conn_menu.add_separator()
     app.conn_menu.add_command(
         label="Send Clipboard", command=app._send_clipboard
     )

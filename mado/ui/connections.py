@@ -11,6 +11,7 @@ from mado import keychain
 from mado import wol
 from mado.rfb import address as rfb_address
 from mado.rfb import discovery
+from mado.ui import keyboard
 from mado.ui import prefs
 from mado.ui import scaling
 from mado.ui import server_status
@@ -134,11 +135,34 @@ class ConnectionDialog(simpledialog.Dialog):
             variable=self.resize_var,
         ).grid(row=7, column=1, sticky=tk.W, padx=4, pady=2)
 
-        self._mac_row(master, 8)
+        self._command_key_row(master, 8)
+        self._mac_row(master, 10)
         if keychain.available() and conn.address:
-            self._password_row(master, 10)
+            self._password_row(master, 12)
         master.columnconfigure(1, weight=1)
         return self.name_entry if not conn.name else self.address_entry
+
+    def _command_key_row(self, master, row):
+        tk.Label(master, text="Command key:").grid(
+            row=row, column=0, sticky=tk.W, padx=4, pady=2
+        )
+        labels = dict(keyboard.COMMAND_KEY_CHOICES)
+        self.command_key_var = tk.StringVar(
+            value=labels.get(self.connection.command_key, "Automatic")
+        )
+        ttk.Combobox(
+            master,
+            textvariable=self.command_key_var,
+            values=list(labels.values()),
+            state="readonly",
+            width=14,
+        ).grid(row=row, column=1, sticky=tk.W, padx=4, pady=2)
+        tk.Label(
+            master,
+            text="Automatic sends it as Control to servers that are not "
+            "Macs",
+            foreground="gray",
+        ).grid(row=row + 1, column=1, sticky=tk.W, padx=4)
 
     def _mac_row(self, master, row):
         """The MAC address for Wake-on-LAN, with a Look Up button."""
@@ -220,6 +244,9 @@ class ConnectionDialog(simpledialog.Dialog):
             shared=self.shared_var.get(),
             resize_remote=self.resize_var.get(),
             mac=_standard_mac(self.mac_entry.get()),
+            command_key={
+                label: key for key, label in keyboard.COMMAND_KEY_CHOICES
+            }.get(self.command_key_var.get(), keyboard.AUTOMATIC),
         )
 
     def validate(self):

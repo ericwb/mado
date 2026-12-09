@@ -47,6 +47,14 @@ name:
 python main.py "Office iMac"
 ```
 
+On Linux and Windows servers, Mado sends the Command key as Control, so
+Command-C, Command-V and the other shortcuts you are used to work there
+too; Macs get Command as usual.  Turn this off or on for the current
+session with Connection > **Map Command to Control**, or set the Command
+key for a saved connection in its settings.  Shortcuts that macOS keeps for
+itself, such as Command-Tab, Command-Space, Ctrl-Alt-Backspace and
+Ctrl-Alt-F1…F12, can be sent with Connection > **Send Keys**.
+
 To wake a server that is asleep, give its connection a MAC address
 (Wake-on-LAN).  Mado fills it in for you when you save a server found with
 Find on Network…, or after you first connect to a saved server on your
@@ -169,7 +177,8 @@ described in [RFC 6143](spec/rfc6143.txt), with a Tk user interface.
   follows the window size.  View > Zoom In / Zoom Out / Actual Size
   (Command-Control = / - / 0, or Ctrl+Alt on other platforms) switch to a
   fixed zoom with scrollbars.  `--scale 0.5` starts at a fixed zoom.
-* Connection > Send Ctrl-Alt-Del, Send Clipboard and Refresh Screen
+* Connection > Send Keys (Ctrl-Alt-Del, Command-Tab, Ctrl-Alt-F1…F12 and
+  more), Map Command to Control, Send Clipboard and Refresh Screen
 
 The protocol code in `mado/rfb` has no GUI dependencies and can be used on
 its own:
