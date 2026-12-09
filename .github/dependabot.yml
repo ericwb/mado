@@ -1,0 +1,19 @@
+# Keep the GitHub Actions used by the workflows up to date.  Each update
+# arrives as a pull request, so the Tests and Build app checks show whether
+# the new version works before it is merged.
+#
+# Python packages are not listed: requirements.txt does not pin versions,
+# so CI always installs the latest releases.  Dependabot security alerts
+# (a repository setting) cover vulnerabilities in them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # One pull request for all action updates
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: CI
