@@ -144,6 +144,8 @@ class Client:
         self.sock = None
         self.reader = None
         self._send_lock = threading.Lock()
+        # Guards sock and _closing so close() can cancel a connect
+        self._state_lock = threading.Lock()
         self._thread = None
         self._closing = False
         self._disconnect_reported = False
@@ -214,10 +216,22 @@ class Client:
         :raises errors.ConnectionFailed: the server refused the connection
         :raises errors.UnsupportedSecurityError: no common security type
         :raises errors.ProtocolError: the server is not an RFB server
+        :raises errors.ConnectionCancelled: :meth:`close` was called
+
+        :meth:`close` may be called from another thread to abandon the
+        connection at any stage, including while the TCP connection is
+        being made.
         """
-        self.sock = socket.create_connection((hostname, port), timeout)
-        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        self.reader = self.sock.makefile(mode="rb")
+        if self._closing:
+            raise errors.ConnectionCancelled("Connection cancelled")
+        sock = socket.create_connection((hostname, port), timeout)
+        with self._state_lock:
+            if self._closing:
+                sock.close()
+                raise errors.ConnectionCancelled("Connection cancelled")
+            self.sock = sock
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.reader = sock.makefile(mode="rb")
 
         try:
             return self._negotiate()
@@ -347,7 +361,10 @@ class Client:
         self._send(client_init.pack(shared))
 
         start = time.monotonic()
-        self.sock.settimeout(self.init_timeout)
+        sock = self.sock
+        if sock is None:
+            raise errors.ConnectionCancelled("Connection cancelled")
+        sock.settimeout(self.init_timeout)
         try:
             server_init_msg = server_init.ServerInitMsg(self.reader)
         except TimeoutError as exc:
@@ -367,7 +384,7 @@ class Client:
         )
 
         # From here on reads block on the network thread
-        self.sock.settimeout(None)
+        sock.settimeout(None)
 
         # Ask for pixels in the one format the decoders understand, list
         # the encodings we support and request the whole screen.
@@ -379,10 +396,13 @@ class Client:
             )
         )
 
-        self._thread = threading.Thread(
-            target=self._run, name="rfb-client", daemon=True
-        )
-        self._thread.start()
+        with self._state_lock:
+            if self._closing:
+                raise errors.ConnectionCancelled("Connection cancelled")
+            self._thread = threading.Thread(
+                target=self._run, name="rfb-client", daemon=True
+            )
+            self._thread.start()
 
     # ------------------------------------------------------------------
     # Server to client messages (runs on the network thread)
@@ -574,9 +594,15 @@ class Client:
         self._send_quietly(cut_text.pack(text))
 
     def close(self):
-        self._closing = True
-        self.closed = True
-        sock, self.sock = self.sock, None
+        """Close the connection.
+
+        Safe to call from any thread, and at any time: a :meth:`connect` or
+        :meth:`authenticate` running on another thread fails promptly.
+        """
+        with self._state_lock:
+            self._closing = True
+            self.closed = True
+            sock, self.sock = self.sock, None
         if sock is not None:
             try:
                 sock.shutdown(socket.SHUT_RDWR)

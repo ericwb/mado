@@ -17,3 +17,7 @@ class UnsupportedSecurityError(RFBError):
 
 class ConnectionFailed(RFBError):
     """The server refused the connection and gave a reason."""
+
+
+class ConnectionCancelled(RFBError):
+    """The connection was closed before it was established."""
