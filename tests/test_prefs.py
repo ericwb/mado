@@ -47,6 +47,20 @@ def test_round_trip_and_sorting():
     ]
 
 
+def test_resize_remote_round_trip_and_old_entries(plist):
+    prefs.put_connection(
+        prefs.Connection("Ubuntu", "u.example", resize_remote=True)
+    )
+    assert prefs.load_connections()[0].resize_remote
+    # Connections saved before the setting existed load with it off
+    plist.write_bytes(
+        plistlib.dumps(
+            {"connections": [{"name": "Old", "address": "o.example"}]}
+        )
+    )
+    assert not prefs.load_connections()[0].resize_remote
+
+
 def test_duplicate_name_rejected():
     prefs.put_connection(prefs.Connection("iMac", "a"))
     with pytest.raises(ValueError, match="already exists"):

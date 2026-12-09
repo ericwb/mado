@@ -21,7 +21,9 @@ from mado.rfb import pointer_event
 from mado.ui import connecting
 from mado.ui import connections
 from mado.ui import finder
+from mado.ui import menus
 from mado.ui import prefs
+from mado.ui import remote_resize
 from mado.ui import scaling
 
 
@@ -62,6 +64,7 @@ class App(callback.ClientCallback):
         self.cursor_shape = None
         self._fit_job = None
         self.address = None
+        self.remote_resize = remote_resize.RemoteResize(self)
 
         # Work handed over from the network thread
         self._events = queue.SimpleQueue()
@@ -143,90 +146,7 @@ class App(callback.ClientCallback):
     # Menus
 
     def add_menu_bar(self):
-        self.window.option_add("*tearOff", False)
-        self.window.createcommand(
-            "tk::mac::ShowPreferences", self._show_preferences
-        )
-
-        menubar = tkinter.Menu(self.window)
-        app_menu = tkinter.Menu(menubar, name="apple")
-        menubar.add_cascade(menu=app_menu)
-        app_menu.add_command(label=f"About {APP_NAME}", command=self._about)
-        app_menu.add_separator()
-
-        # Create the file menu and its menu items
-        self.file_menu = tkinter.Menu(menubar)
-        menubar.add_cascade(label="File", menu=self.file_menu)
-        self.file_menu.add_command(
-            label="Open...", command=self._open_connection
-        )
-        self.recent_menu = tkinter.Menu(self.file_menu)
-        self.file_menu.add_cascade(menu=self.recent_menu, label="Open Recent")
-        self._rebuild_recent_menu()
-        self.file_menu.add_separator()
-        self.file_menu.add_command(
-            label="Find Servers on Network…", command=self._show_finder
-        )
-        self.saved_menu = tkinter.Menu(self.file_menu)
-        self.file_menu.add_cascade(
-            menu=self.saved_menu, label="Saved Connections"
-        )
-        self._rebuild_saved_menu()
-        self.file_menu.add_command(
-            label="Save Connection…", command=self._save_connection
-        )
-        self.file_menu.add_separator()
-        self.file_menu.add_command(
-            label="Close", command=self._close_connection
-        )
-
-        # Connection menu
-        self.conn_menu = tkinter.Menu(menubar)
-        menubar.add_cascade(label="Connection", menu=self.conn_menu)
-        self.conn_menu.add_command(
-            label="Send Ctrl-Alt-Del", command=self._send_ctrl_alt_del
-        )
-        self.conn_menu.add_command(
-            label="Send Clipboard", command=self._send_clipboard
-        )
-        self.conn_menu.add_command(
-            label="Refresh Screen", command=self._refresh
-        )
-
-        # View menu
-        self.fit_var = tkinter.BooleanVar(value=self.fit)
-        self.view_menu = tkinter.Menu(menubar)
-        menubar.add_cascade(label="View", menu=self.view_menu)
-        accel = "Command-Control-" if self.aqua else "Ctrl+Alt+"
-        self.view_menu.add_checkbutton(
-            label="Zoom to Fit",
-            variable=self.fit_var,
-            command=self._toggle_fit,
-            accelerator=f"{accel}9",
-        )
-        self.view_menu.add_command(
-            label="Zoom In", command=self._zoom_in, accelerator=f"{accel}="
-        )
-        self.view_menu.add_command(
-            label="Zoom Out", command=self._zoom_out, accelerator=f"{accel}-"
-        )
-        self.view_menu.add_command(
-            label="Actual Size",
-            command=self._zoom_actual,
-            accelerator=f"{accel}0",
-        )
-
-        # Create the window menu and its menu items
-        window_menu = tkinter.Menu(menubar, name="window")
-        menubar.add_cascade(label="Window", menu=window_menu)
-
-        # Create the help menu and its menu items
-        help_menu = tkinter.Menu(menubar, name="help")
-        menubar.add_cascade(label="Help", menu=help_menu)
-        self.window.createcommand("tk::mac::ShowHelp", self._about)
-
-        self.window.config(menu=menubar)
-        self._update_menu_state()
+        menus.build_menu_bar(self, APP_NAME)
 
     def _update_menu_state(self):
         state = tkinter.NORMAL if self.rfb else tkinter.DISABLED
@@ -234,7 +154,15 @@ class App(callback.ClientCallback):
         self.file_menu.entryconfigure("Save Connection…", state=state)
         for menu in (self.conn_menu, self.view_menu):
             for index in range(menu.index(tkinter.END) + 1):
-                menu.entryconfigure(index, state=state)
+                if menu.type(index) != "separator":
+                    menu.entryconfigure(index, state=state)
+        # Only offered when the server can resize its desktop
+        resize = self.remote_resize
+        self.resize_var.set(resize.active)
+        self.view_menu.entryconfigure(
+            "Resize Remote to Fit Window",
+            state=tkinter.NORMAL if resize.available else tkinter.DISABLED,
+        )
 
     def _rebuild_recent_menu(self):
         self.recent_menu.delete(0, tkinter.END)
@@ -287,6 +215,7 @@ class App(callback.ClientCallback):
                 username=self.username or "",
                 scale=None if self.fit else self.scale,
                 shared=self.shared is not False,
+                resize_remote=self.remote_resize.wanted,
             )
             replacing = None
         else:
@@ -362,10 +291,12 @@ class App(callback.ClientCallback):
         if connection is not None:
             self.shared = connection.shared
             scale = connection.scale
+            self.remote_resize.reset(connection.resize_remote)
             username = connection.username or getpass.getuser()
         else:
             self.shared = self.default_shared
             scale = self.default_scale
+            self.remote_resize.reset(False)
             username = getpass.getuser()
         self.fit = scale is None
         self.scale = 1.0 if scale is None else scaling.clamp_scale(scale)
@@ -446,6 +377,7 @@ class App(callback.ClientCallback):
         self._add_to_recent(rfb.display_name, self.address)
 
     def _close_connection(self):
+        self.remote_resize.reset(False)
         rfb, self.rfb = self.rfb, None
         if rfb is not None:
             self._release_keys(rfb)
@@ -525,6 +457,9 @@ class App(callback.ClientCallback):
     def server_cut_text(self, text):
         self._events.put((self._set_clipboard, (text,)))
 
+    def desktop_resize_refused(self, status):
+        self._events.put((self._on_resize_refused, (status,)))
+
     def disconnected(self, error):
         self._events.put((self._on_disconnected, (error,)))
 
@@ -596,11 +531,46 @@ class App(callback.ClientCallback):
         if self.rfb is None:
             return
         self.fb_size = (width, height)
+        self._update_menu_state()
+        if self.remote_resize.active:
+            # Shown 1:1 in a freely resizable window that the remote
+            # desktop follows; the window is left as it is
+            self.fit = False
+            self.fit_var.set(False)
+            self.scale = 1.0
+            # A new session starts with the window sized to the remote
+            # desktop (as far as the screen allows); after that the
+            # remote follows the window
+            self._apply_scale(resize_window=self.photo is None)
+            self._show_scrollbars(False)
+            self.window.minsize(160, 120)
+            self.window.maxsize(*self._available_size())
+            # Wait for the window to settle before comparing sizes
+            self.remote_resize.window_resized()
+            return
         if self.fit:
             self.scale = scaling.fit_scale(
                 width, height, *self._available_size()
             )
         self._apply_scale(resize_window=True)
+
+    def _toggle_resize_remote(self):
+        self.remote_resize.reset(self.resize_var.get())
+        if self.remote_resize.wanted:
+            self._setup_display(*self.fb_size)
+        else:
+            self._set_scale(self.scale, fit=True)
+
+    def _on_resize_refused(self, status):
+        message = self.remote_resize.refused(status)
+        if message is None or self.rfb is None:
+            return
+        self._set_scale(self.scale, fit=True)
+        messagebox.showinfo(
+            title="Cannot resize the remote desktop",
+            message=message,
+            detail="Mado will scale the remote screen to fit the window.",
+        )
 
     def _apply_scale(self, resize_window):
         """Rebuild the display at ``self.scale``."""
@@ -640,6 +610,9 @@ class App(callback.ClientCallback):
     def _set_scale(self, scale, fit=False):
         if self.rfb is None:
             return
+        # Choosing a zoom means scaling rather than resizing the remote
+        self.remote_resize.reset(False)
+        self._update_menu_state()
         self.fit = fit
         self.fit_var.set(fit)
         if fit:
@@ -683,6 +656,9 @@ class App(callback.ClientCallback):
         ]
 
     def _on_canvas_configure(self, _event):
+        if self.remote_resize.active:
+            self.remote_resize.window_resized()
+            return
         # In fit mode follow the window size, once resizing settles
         if not self.fit or self.rfb is None:
             return

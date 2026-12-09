@@ -111,8 +111,17 @@ class ConnectionDialog(simpledialog.Dialog):
             variable=self.shared_var,
         ).grid(row=6, column=1, sticky=tk.W, padx=4, pady=2)
 
+        self.resize_var = tk.BooleanVar(value=conn.resize_remote)
+        tk.Checkbutton(
+            master,
+            text="Resize the remote desktop to fit the window\n"
+            "(if the server allows it)",
+            justify=tk.LEFT,
+            variable=self.resize_var,
+        ).grid(row=7, column=1, sticky=tk.W, padx=4, pady=2)
+
         if keychain.available() and conn.address:
-            self._password_row(master, 7)
+            self._password_row(master, 8)
         master.columnconfigure(1, weight=1)
         return self.name_entry if not conn.name else self.address_entry
 
@@ -151,6 +160,7 @@ class ConnectionDialog(simpledialog.Dialog):
             username=self.username_entry.get().strip(),
             scale=scaling.parse_zoom(self.zoom_var.get()),
             shared=self.shared_var.get(),
+            resize_remote=self.resize_var.get(),
         )
 
     def validate(self):

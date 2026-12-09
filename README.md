@@ -47,6 +47,14 @@ name:
 python main.py "Office iMac"
 ```
 
+Some servers, such as TigerVNC's `Xvnc`/`vncserver` and QEMU, can change
+their desktop size.  With them, View > **Resize Remote to Fit Window** shows
+the remote screen 1:1 and resizes the remote desktop to match whenever you
+resize Mado's window.  Turn it on for a saved connection with "Resize the
+remote desktop to fit the window" in the connection's settings.  Zooming
+switches it off, and it is greyed out for servers that cannot resize, such
+as macOS Screen Sharing.
+
 To skip the password prompt next time, tick **Remember password in
 Keychain** when you log in.  The password is kept in your macOS login
 keychain (as a "Mado" item), never in Mado's preferences, and is saved only
