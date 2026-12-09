@@ -66,6 +66,9 @@ class Connection:
     resize_remote: bool = False
     # The server's MAC address, for Wake-on-LAN, like 3c:22:fb:12:34:56
     mac: str = ""
+    # How to send the Command key: "auto" (as Control unless the server
+    # is a Mac), "control" or "command"
+    command_key: str = "auto"
 
     def validate(self):
         """:raises ValueError: if the connection is not usable"""
@@ -88,6 +91,8 @@ class Connection:
         }
         if self.mac:
             data["mac"] = self.mac
+        if self.command_key != "auto":
+            data["command_key"] = self.command_key
         # plist cannot store None, so zoom to fit is a missing key
         if self.scale is not None:
             data["scale"] = float(self.scale)
@@ -113,7 +118,12 @@ class Connection:
             shared=bool(data.get("shared", True)),
             resize_remote=bool(data.get("resize_remote", False)),
             mac=_mac(data.get("mac")),
+            command_key=_command_key(data.get("command_key")),
         )
+
+
+def _command_key(value):
+    return value if value in ("auto", "control", "command") else "auto"
 
 
 def _mac(value):

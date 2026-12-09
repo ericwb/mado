@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import os
 import sys
+import time
 import uuid
 
 import pytest
@@ -86,9 +87,15 @@ def test_reading_the_real_handler():
 def test_setting_a_real_handler():
     scheme = f"x-mado-test-{uuid.uuid4().hex[:8]}"
     assert url_handler.set_default(url_handler.SCREEN_SHARING, scheme)
-    assert url_handler.default_handler(scheme).casefold() == (
-        url_handler.SCREEN_SHARING.casefold()
-    )
+    # Launch Services records it in the background
+    deadline = time.monotonic() + 10
+    while True:
+        handler = url_handler.default_handler(scheme)
+        if handler is not None or time.monotonic() > deadline:
+            break
+        time.sleep(0.2)
+    assert handler is not None, "Launch Services never recorded it"
+    assert handler.casefold() == url_handler.SCREEN_SHARING.casefold()
 
 
 # ----------------------------------------------------------------------
@@ -210,3 +217,21 @@ def test_toggle_vnc_links(services, monkeypatch):
     services.status = -54
     links.set_vnc_links(app, True)
     assert errors and app.vnc_links_var.value is False
+
+
+def test_toggle_trusts_a_change_launch_services_has_not_recorded(services):
+    class Var:
+        value = None
+
+        def set(self, value):
+            self.value = value
+
+    class Lagging(FakeServices):
+        def default_handler(self, scheme):
+            return url_handler.SCREEN_SHARING  # not updated yet
+
+    app = FakeApp()
+    app.vnc_links_var = Var()
+    url_handler._ls = Lagging(url_handler.SCREEN_SHARING)
+    links.set_vnc_links(app, True)
+    assert app.vnc_links_var.value is True

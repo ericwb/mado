@@ -100,6 +100,23 @@ def test_mac_address(plist):
     ]
 
 
+def test_command_key(plist):
+    prefs.put_connection(
+        prefs.Connection("Ubuntu", "u", command_key="command")
+    )
+    assert prefs.load_connections()[0].command_key == "command"
+    # The default is not stored
+    prefs.put_connection(prefs.Connection("Mac", "m"))
+    data = plistlib.loads(plist.read_bytes())
+    assert "command_key" not in data["connections"][0]
+    plist.write_bytes(
+        plistlib.dumps(
+            {"connections": [{"name": "A", "address": "a", "command_key": 7}]}
+        )
+    )
+    assert prefs.load_connections()[0].command_key == "auto"
+
+
 def test_duplicate_name_rejected():
     prefs.put_connection(prefs.Connection("iMac", "a"))
     with pytest.raises(ValueError, match="already exists"):
