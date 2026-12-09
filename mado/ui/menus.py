@@ -4,12 +4,14 @@
 """The menu bar of the main window."""
 import tkinter
 
+from mado import logbuffer
+
 
 def build_menu_bar(app, app_name):
     """Create the menus of an :class:`mado.ui.app.App` and attach them.
 
     Sets ``app.file_menu``, ``recent_menu``, ``saved_menu``, ``conn_menu``,
-    ``view_menu``, ``fit_var`` and ``resize_var``.
+    ``view_menu``, ``fit_var``, ``resize_var`` and ``debug_var``.
     """
     app.window.option_add("*tearOff", False)
     app.window.createcommand("tk::mac::ShowPreferences", app._show_preferences)
@@ -89,6 +91,13 @@ def build_menu_bar(app, app_name):
     help_menu = tkinter.Menu(menubar, name="help")
     menubar.add_cascade(label="Help", menu=help_menu)
     app.window.createcommand("tk::mac::ShowHelp", app._about)
+    help_menu.add_command(label="Show Log", command=app._show_log)
+    app.debug_var = tkinter.BooleanVar(value=logbuffer.debug_enabled())
+    help_menu.add_checkbutton(
+        label="Debug Logging",
+        variable=app.debug_var,
+        command=lambda: logbuffer.set_debug(app.debug_var.get()),
+    )
 
     app.window.config(menu=menubar)
     app._update_menu_state()

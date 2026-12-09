@@ -14,6 +14,7 @@ from PIL import Image
 from PIL import ImageTk
 
 import mado
+from mado import logbuffer
 from mado.rfb import address as rfb_address
 from mado.rfb import callback
 from mado.rfb import key_event
@@ -21,6 +22,7 @@ from mado.rfb import pointer_event
 from mado.ui import connecting
 from mado.ui import connections
 from mado.ui import finder
+from mado.ui import log_window
 from mado.ui import menus
 from mado.ui import prefs
 from mado.ui import remote_resize
@@ -65,6 +67,7 @@ class App(callback.ClientCallback):
         self._fit_job = None
         self.address = None
         self.remote_resize = remote_resize.RemoteResize(self)
+        self.log_window = None
 
         # Work handed over from the network thread
         self._events = queue.SimpleQueue()
@@ -255,6 +258,13 @@ class App(callback.ClientCallback):
             detail="A window view into your systems.\n\n"
             "A pure Python RFB (VNC) client.",
         )
+
+    def _show_log(self):
+        if self.log_window is None or self.log_window.closed:
+            self.log_window = log_window.LogWindow(
+                self.window, self.debug_var, APP_NAME
+            )
+        self.log_window.show()
 
     def _show_preferences(self):
         pass
@@ -950,8 +960,5 @@ def main(argv=None):
         help="fixed zoom factor such as 0.5 (default: zoom to fit)",
     )
     args = parser.parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.debug else logging.WARNING,
-        format="%(asctime)s %(name)s %(levelname)s %(message)s",
-    )
+    logbuffer.setup(debug=args.debug)
     App(args.address, shared=args.shared, scale=args.scale).run()

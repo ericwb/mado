@@ -229,6 +229,7 @@ class Client:
         """
         if self._closing:
             raise errors.ConnectionCancelled("Connection cancelled")
+        LOG.info("Connecting to %s port %d", hostname, port)
         sock = socket.create_connection((hostname, port), timeout)
         with self._state_lock:
             if self._closing:
@@ -279,6 +280,11 @@ class Client:
             self._send(unsigned8.pack(sec_type))
 
         self.sec_type = sec_types.SecTypes(sec_type)
+        LOG.info(
+            "Server speaks %s; using %s security",
+            server_version.strip(),
+            self.sec_type.name,
+        )
         return self.sec_type
 
     def authenticate(self, password=None, username=None):
@@ -382,6 +388,12 @@ class Client:
             time.monotonic() - start,
             server_init_msg,
         )
+        LOG.info(
+            "Session started: %r, %dx%d",
+            server_init_msg.name,
+            server_init_msg.fb_width,
+            server_init_msg.fb_height,
+        )
         self.server_pix_format = server_init_msg.pix_format
         self.display_name = server_init_msg.name
         self.framebuffer.resize(
@@ -428,6 +440,10 @@ class Client:
         self.closed = True
         if not self._disconnect_reported:
             self._disconnect_reported = True
+            if error is None:
+                LOG.info("Disconnected")
+            else:
+                LOG.warning("Disconnected: %s", error)
             self.callback.disconnected(error)
 
     def _handle_message(self):
