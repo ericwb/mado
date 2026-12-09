@@ -5,13 +5,16 @@
 import tkinter
 
 from mado import logbuffer
+from mado import url_handler
+from mado.ui import links
 
 
 def build_menu_bar(app, app_name):
     """Create the menus of an :class:`mado.ui.app.App` and attach them.
 
     Sets ``app.file_menu``, ``recent_menu``, ``saved_menu``, ``conn_menu``,
-    ``view_menu``, ``fit_var``, ``resize_var`` and ``debug_var``.
+    ``view_menu``, ``fit_var``, ``resize_var``, ``debug_var`` and
+    ``vnc_links_var``.
     """
     app.window.option_add("*tearOff", False)
     app.window.createcommand("tk::mac::ShowPreferences", app._show_preferences)
@@ -21,6 +24,19 @@ def build_menu_bar(app, app_name):
     menubar.add_cascade(menu=app_menu)
     app_menu.add_command(label=f"About {app_name}", command=app._about)
     app_menu.add_separator()
+    app.vnc_links_var = tkinter.BooleanVar(value=False)
+    if url_handler.can_choose():
+        # Only the app bundle can open links; macOS has no setting for it
+        app_menu.add_checkbutton(
+            label="Open vnc:// Links in Mado",
+            variable=app.vnc_links_var,
+            command=lambda: links.set_vnc_links(app, app.vnc_links_var.get()),
+        )
+        app_menu.configure(
+            postcommand=lambda: app.vnc_links_var.set(url_handler.is_default())
+        )
+        app.vnc_links_var.set(url_handler.is_default())
+        app_menu.add_separator()
 
     # Create the file menu and its menu items
     app.file_menu = tkinter.Menu(menubar)

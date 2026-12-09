@@ -130,7 +130,9 @@ def find_connection(connections, name=None, address=None):
             connection.name.casefold() == name.strip().casefold()
         ):
             return connection
-        if address is not None and connection.address == address.strip():
+        if address is not None and rfb_address.same_server(
+            connection.address, address
+        ):
             return connection
     return None
 

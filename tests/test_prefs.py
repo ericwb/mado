@@ -61,6 +61,19 @@ def test_resize_remote_round_trip_and_old_entries(plist):
     assert not prefs.load_connections()[0].resize_remote
 
 
+def test_find_connection_by_equivalent_address():
+    prefs.put_connection(prefs.Connection("iMac", "iMac.local:0"))
+    prefs.put_connection(prefs.Connection("Other", "imac.local:1"))
+    connections = prefs.load_connections()
+    assert prefs.find_connection(connections, address="imac.local").name == (
+        "iMac"
+    )
+    assert prefs.find_connection(
+        connections, address="imac.local:5901"
+    ).name == ("Other")
+    assert prefs.find_connection(connections, address="imac.local:2") is None
+
+
 def test_duplicate_name_rejected():
     prefs.put_connection(prefs.Connection("iMac", "a"))
     with pytest.raises(ValueError, match="already exists"):
