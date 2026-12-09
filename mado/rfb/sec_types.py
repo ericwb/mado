@@ -1,10 +1,10 @@
 # Copyright © 2020 Eric Brown
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-from enum import Enum
+from enum import IntEnum
 
 
-class SecTypes(Enum):
+class SecTypes(IntEnum):
     # Invalid type
     INVALID = 0
 

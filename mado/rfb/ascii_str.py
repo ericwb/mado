@@ -1,15 +1,12 @@
 # Copyright © 2020 Eric Brown
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-import errno
-import os
-import struct
-
 from mado.rfb import unsigned32
+from mado.rfb import util
 
 
 def read_ver(reader):
-    return str(reader.readline(12), encoding="ascii")
+    return str(util.read_exact(reader, 12), encoding="ascii")
 
 
 def write_ver(writer, data):
@@ -17,23 +14,22 @@ def write_ver(writer, data):
     writer.flush()
 
 
-def read(reader):
+def read(reader, encoding="utf-8"):
+    """Read a U32 length-prefixed string."""
     length = unsigned32.read(reader)
-    return read_len(reader, length)
+    return read_len(reader, length, encoding)
 
 
-def read_len(reader, length):
-    byte_array = bytearray(length)
-    return readinto(reader, byte_array)
+def read_len(reader, length, encoding="utf-8"):
+    return util.read_exact(reader, length).decode(encoding, errors="replace")
 
 
-def readinto(reader, byte_array):
-    if reader.readinto(byte_array) <= 0:
-        raise BrokenPipeError(errno.EPIPE, os.strerror(errno.EPIPE))
-    (string,) = struct.unpack(f"!{len(byte_array)}s", byte_array)
-    return string.decode("utf-8")
+def pack(data, encoding="utf-8"):
+    if isinstance(data, str):
+        data = data.encode(encoding, errors="replace")
+    return unsigned32.pack(len(data)) + data
 
 
-def write(writer, data):
-    writer.write(struct.pack(f"!I{len(data)}s", len(data), data))
+def write(writer, data, encoding="utf-8"):
+    writer.write(pack(data, encoding))
     writer.flush()

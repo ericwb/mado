@@ -1,24 +1,22 @@
 # Copyright © 2020 Eric Brown
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-import errno
-import os
+from mado.rfb import util
 
 
 SIZE = 4
 
 
 def read(reader):
-    byte_array = bytearray(SIZE)
-    return readinto(reader, byte_array)
+    return int.from_bytes(
+        util.read_exact(reader, SIZE), byteorder="big", signed=True
+    )
 
 
-def readinto(reader, byte_array):
-    if reader.readinto(byte_array) <= 0:
-        raise BrokenPipeError(errno.EPIPE, os.strerror(errno.EPIPE))
-    return int.from_bytes(byte_array, byteorder="big", signed=True)
+def pack(data):
+    return data.to_bytes(SIZE, byteorder="big", signed=True)
 
 
 def write(writer, data):
-    writer.write(data.to_bytes(SIZE, byteorder="big", signed=True))
+    writer.write(pack(data))
     writer.flush()

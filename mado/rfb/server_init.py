@@ -1,12 +1,11 @@
 # Copyright © 2020 Eric Brown
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-import errno
-import os
 import struct
 
 from mado.rfb import ascii_str
 from mado.rfb import pixel_format
+from mado.rfb import util
 
 
 # +--------------+--------------+------------------------------+
@@ -26,15 +25,12 @@ class ServerInitMsg:
         self.read(reader)
 
     def read(self, reader):
-        byte_array = bytearray(struct.calcsize(FORMAT))
-        if reader.readinto(byte_array) <= 0:
-            raise BrokenPipeError(errno.EPIPE, os.strerror(errno.EPIPE))
-        (self.fb_width, self.fb_height) = struct.unpack(FORMAT, byte_array)
-        self.pix_format = pixel_format.PixelFormat(reader)
+        data = util.read_exact(reader, struct.calcsize(FORMAT))
+        self.fb_width, self.fb_height = struct.unpack(FORMAT, data)
+        self.pix_format = pixel_format.PixelFormat.read(reader)
         self.name = ascii_str.read(reader)
 
     def __repr__(self):
-        return "ServerInitMsg: %s" % vars(self)
+        return f"ServerInitMsg: {vars(self)}"
 
-    def __str__(self):
-        return "ServerInitMsg: %s" % vars(self)
+    __str__ = __repr__

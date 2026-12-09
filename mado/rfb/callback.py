@@ -1,12 +1,40 @@
+# Copyright © 2020 Eric Brown
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+
 class ClientCallback:
-    def fb_update(rect, data):
-        pass
+    """Receives events from a :class:`mado.rfb.client.Client`.
 
-    def fb_copy(src_x, src_y, rect):
-        pass
+    Except where noted, these methods are called from the client's network
+    thread, not the thread that created the client.  GUI implementations
+    must hand the work over to their own event loop.
+    """
 
-    def cur_update(rect, data, bitmask):
-        pass
+    def fb_resize(self, width, height):
+        """The remote framebuffer changed size."""
 
-    def bell():
-        pass
+    def fb_update(self, x, y, width, height):
+        """A region of ``client.framebuffer`` has been redrawn."""
+
+    def cursor_update(self, hot_x, hot_y, width, height, rgba):
+        """The server sent a new cursor shape as RGBA bytes.
+
+        A zero sized cursor means the cursor should be hidden.
+        """
+
+    def desktop_name(self, name):
+        """The name of the remote desktop changed."""
+
+    def bell(self):
+        """The server rang the bell."""
+
+    def server_cut_text(self, text):
+        """The server's clipboard changed."""
+
+    def disconnected(self, error):
+        """The connection ended.
+
+        :param error: the exception that ended the connection, or None if
+            it was closed by calling ``client.close()``
+        """
