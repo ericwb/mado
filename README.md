@@ -1,6 +1,28 @@
 # mado - a window view into your systems
 
-## Quick Start
+## Install
+
+Mado runs on Macs with Apple Silicon (M1 or later).
+
+1. Download `Mado-<version>-macos-arm64.dmg` from the
+   [latest release](https://github.com/ericwb/mado/releases/latest).
+2. Open the downloaded file, then drag **Mado** onto the **Applications**
+   shortcut in the window that appears.
+3. Eject the Mado disk image (in Finder's sidebar, or drag it to the
+   Trash).
+
+Mado is not signed with an Apple Developer ID, so the first time you open
+it macOS says it cannot verify the app.  Click **Done**, then open
+**System Settings > Privacy & Security**, scroll down to **Security**, and
+click **Open Anyway** next to the message about Mado.  Confirm with your
+password; after that Mado opens normally.
+
+Each release also has a `.sha256` file for checking the download:
+```bash
+shasum -a 256 -c Mado-<version>-macos-arm64.dmg.sha256
+```
+
+## Run from source
 
 Install dependencies
 ```bash
@@ -12,6 +34,8 @@ To run:
 ```bash
 python main.py
 ```
+
+## Using Mado
 
 Started without an address, Mado opens on your saved connections; it
 returns to them whenever a connection is closed.  Add servers with New… or
@@ -39,13 +63,18 @@ python main.py myhost:5905     # port 5905
 python main.py [fe80::1]:5900  # IPv6
 ```
 
-To build into macOS App:
+## Build the app
+
+To build Mado.app and package it as a disk image:
 
 ```bash
+pip install py2app
+rm -rf build dist
 python setup.py py2app
+tools/make_dmg.sh dist/Mado.app Mado.dmg
 ```
 
-You can run this compiled app like so:
+You can run the built app like so:
 
 ```bash
 open dist/Mado.app
@@ -54,6 +83,13 @@ Alternatively you can run in a debug mode with console logging like so:
 
 ```bash
 open dist/Mado.app/Contents/MacOS/Mado
+```
+
+To check that a built app starts and connects (it is launched against a
+small test server):
+
+```bash
+python tools/smoke_app.py dist/Mado.app
 ```
 
 ## Features
@@ -114,10 +150,10 @@ git tag -a v1.1.0 -m "Mado 1.1.0"
 git push origin v1.1.0
 ```
 
-Either way the Build app workflow builds Mado.app and attaches it to the
-release as `Mado-1.1.0-macos-arm64.zip`, creating the release for a bare
-tag.  The app is signed ad hoc rather than with a Developer ID, so the
-first time it is opened macOS asks to confirm it in System Settings >
-Privacy & Security.
+Either way the Build app workflow builds Mado.app, checks that it runs,
+and attaches it to the release as the disk image
+`Mado-1.1.0-macos-arm64.dmg` with its `.sha256` checksum, creating the
+release for a bare tag.  The app is signed ad hoc rather than with a
+Developer ID; see [Install](#install) for what users see the first time.
 
 Untagged commits get a development version such as `1.1.1.dev3+g1234abc`.
