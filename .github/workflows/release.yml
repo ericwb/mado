@@ -65,7 +65,15 @@ jobs:
           codesign --verify --deep --strict "$mount/Mado.app"
           status=0
           python tools/smoke_app.py "$mount/Mado.app" || status=$?
-          hdiutil detach "$mount"
+          # macOS can take a moment to let go of the image after the app
+          # quits, so retry, then force.  Unmounting is only cleanup.
+          for attempt in 1 2 3 4 5; do
+            hdiutil detach "$mount" && break
+            sleep 2
+          done
+          if [[ -d "$mount/Mado.app" ]]; then
+            hdiutil detach -force "$mount" || echo "Could not unmount $mount"
+          fi
           exit $status
       - uses: actions/upload-artifact@v7
         with:
