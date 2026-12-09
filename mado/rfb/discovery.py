@@ -13,6 +13,7 @@ Two methods are combined:
 """
 import concurrent.futures
 import dataclasses
+import enum
 import ipaddress
 import random
 import re
@@ -29,6 +30,8 @@ DEFAULT_PORTS = (5900, 5901, 5902, 5903)
 # Larger networks are narrowed to the block of this size around our address
 MAX_SCAN_PREFIX = 22
 PROBE_TIMEOUT = 0.6
+# Saved servers may be further away than the local network
+CHECK_TIMEOUT = 3.0
 SCAN_WORKERS = 128
 
 TYPE_A = 1
@@ -66,6 +69,44 @@ class Server:
 # Probing
 
 
+class Reachability(enum.Enum):
+    """What answered at a server's address."""
+
+    ONLINE = "online"  # an RFB (VNC) server
+    NOT_VNC = "not_vnc"  # something answered, but not with an RFB greeting
+    OFFLINE = "offline"  # nothing answered
+
+
+def _read_greeting(host, port, timeout):
+    """Connect and read up to the 12 byte RFB greeting.
+
+    :returns: whatever was read, perhaps nothing
+    :raises OSError: if the connection could not be made; TimeoutError if
+        the host did not answer at all
+    """
+    sock = socket.create_connection((host, port), timeout)
+    data = b""
+    try:
+        sock.settimeout(max(timeout, 1.0))
+        while len(data) < 12:
+            chunk = sock.recv(12 - len(data))
+            if not chunk:
+                break
+            data += chunk
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    return data
+
+
+def _parse_greeting(data):
+    match = _GREETING_RE.fullmatch(data)
+    if not match:
+        return None
+    return f"{int(match.group(1))}.{int(match.group(2))}"
+
+
 def probe(host, port, timeout=PROBE_TIMEOUT):
     """Check whether an RFB server is listening.
 
@@ -75,27 +116,29 @@ def probe(host, port, timeout=PROBE_TIMEOUT):
         means there is no machine at that address
     """
     try:
-        sock = socket.create_connection((host, port), timeout)
+        data = _read_greeting(host, port, timeout)
     except (TimeoutError, socket.timeout):
         raise
     except OSError:
         return None
+    return _parse_greeting(data)
+
+
+def check(host, port, timeout=CHECK_TIMEOUT):
+    """See what is listening at a server's address, without logging in.
+
+    :returns: (Reachability, version), where version is like "3.8" when
+        ONLINE and None otherwise
+    """
     try:
-        sock.settimeout(max(timeout, 1.0))
-        data = b""
-        while len(data) < 12:
-            chunk = sock.recv(12 - len(data))
-            if not chunk:
-                break
-            data += chunk
+        data = _read_greeting(host, port, timeout)
     except OSError:
-        return None
-    finally:
-        sock.close()
-    match = _GREETING_RE.fullmatch(data)
-    if not match:
-        return None
-    return f"{int(match.group(1))}.{int(match.group(2))}"
+        # Refused, unreachable, timed out or the name did not resolve
+        return Reachability.OFFLINE, None
+    version = _parse_greeting(data)
+    if version is None:
+        return Reachability.NOT_VNC, None
+    return Reachability.ONLINE, version
 
 
 def probe_host(host, ports=DEFAULT_PORTS, timeout=PROBE_TIMEOUT):

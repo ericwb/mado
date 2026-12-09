@@ -47,6 +47,12 @@ name:
 python main.py "Office iMac"
 ```
 
+The dot beside each saved connection shows whether its server is up: green
+when a VNC server answers, yellow when something answers that is not VNC
+(check the port), and grey when nothing answers.  Mado checks when the list
+appears and every minute while it is shown, by reading the server's
+greeting only; it never logs in.
+
 Some servers, such as TigerVNC's `Xvnc`/`vncserver` and QEMU, can change
 their desktop size.  With them, View > **Resize Remote to Fit Window** shows
 the remote screen 1:1 and resizes the remote desktop to match whenever you
