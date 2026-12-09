@@ -4,10 +4,7 @@
 import argparse
 import getpass
 import logging
-import os
-import plistlib
 import queue
-import sys
 import threading
 import tkinter
 from tkinter import messagebox
@@ -24,7 +21,9 @@ from mado.rfb import errors
 from mado.rfb import key_event
 from mado.rfb import pointer_event
 from mado.rfb import sec_types
+from mado.ui import connections
 from mado.ui import login
+from mado.ui import prefs
 from mado.ui import scaling
 
 
@@ -41,45 +40,20 @@ POLL_INTERVAL = 15
 # Pixels of precise (touchpad) scrolling per wheel click
 TOUCHPAD_SCROLL_STEP = 20
 
-if sys.platform == "darwin":
-    PLIST_FILE = os.path.expanduser(
-        "~/Library/Preferences/com.github.mado.plist"
-    )
-else:
-    PLIST_FILE = os.path.join(
-        os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
-        "mado",
-        "mado.plist",
-    )
-
-
-def load_prefs():
-    try:
-        with open(PLIST_FILE, "rb") as file:
-            data = plistlib.load(file)
-    except (OSError, plistlib.InvalidFileException, ValueError):
-        data = {}
-    if not isinstance(data.get("recent"), dict):
-        data["recent"] = {}
-    return data
-
-
-def save_prefs(data):
-    try:
-        os.makedirs(os.path.dirname(PLIST_FILE), exist_ok=True)
-        with open(PLIST_FILE, "wb") as file:
-            plistlib.dump(data, file)
-    except OSError:
-        LOG.exception("Unable to save preferences")
-
 
 class App(callback.ClientCallback):
     def __init__(self, address=None, shared=None, scale=None):
         self.rfb = None
-        self.shared = shared
+        # Defaults for connections that are not saved, from the command line
+        self.default_shared = shared
+        self.default_scale = scale
         # None means zoom to fit, otherwise a fixed zoom factor
         self.fit = scale is None
         self.scale = 1.0 if scale is None else scaling.clamp_scale(scale)
+        # Settings of the current connection
+        self.shared = shared
+        self.username = None
+        self.manager = None
         self.fb_size = (0, 0)
         self.cursor_shape = None
         self._fit_job = None
@@ -140,9 +114,18 @@ class App(callback.ClientCallback):
 
         self.add_menu_bar()
 
-        self.window.after(POLL_INTERVAL, self._poll)
+        self._poll_job = self.window.after(POLL_INTERVAL, self._poll)
         if address:
-            self.window.after_idle(lambda: self._connect(address))
+            saved = prefs.find_connection(
+                prefs.load_connections(), name=address
+            )
+            if saved is not None:
+                self.window.after_idle(lambda: self._connect_saved(saved))
+            else:
+                self.window.after_idle(lambda: self._connect(address))
+        else:
+            # No address given: start by choosing or creating a connection
+            self.window.after_idle(self._show_connections)
 
     def run(self):
         self.window.mainloop()
@@ -171,6 +154,18 @@ class App(callback.ClientCallback):
         self.recent_menu = tkinter.Menu(self.file_menu)
         self.file_menu.add_cascade(menu=self.recent_menu, label="Open Recent")
         self._rebuild_recent_menu()
+        self.file_menu.add_separator()
+        self.file_menu.add_command(
+            label="Connections…", command=self._show_connections
+        )
+        self.saved_menu = tkinter.Menu(self.file_menu)
+        self.file_menu.add_cascade(
+            menu=self.saved_menu, label="Saved Connections"
+        )
+        self._rebuild_saved_menu()
+        self.file_menu.add_command(
+            label="Save Connection…", command=self._save_connection
+        )
         self.file_menu.add_separator()
         self.file_menu.add_command(
             label="Close", command=self._close_connection
@@ -227,13 +222,14 @@ class App(callback.ClientCallback):
     def _update_menu_state(self):
         state = tkinter.NORMAL if self.rfb else tkinter.DISABLED
         self.file_menu.entryconfigure("Close", state=state)
+        self.file_menu.entryconfigure("Save Connection…", state=state)
         for menu in (self.conn_menu, self.view_menu):
             for index in range(menu.index(tkinter.END) + 1):
                 menu.entryconfigure(index, state=state)
 
     def _rebuild_recent_menu(self):
         self.recent_menu.delete(0, tkinter.END)
-        for name, address in load_prefs()["recent"].items():
+        for name, address in prefs.load_prefs()["recent"].items():
             self.recent_menu.add_command(
                 label=name, command=lambda x=address: self._connect(x)
             )
@@ -243,8 +239,61 @@ class App(callback.ClientCallback):
             label="Clear Items", command=self._clear_recent
         )
 
+    def _rebuild_saved_menu(self):
+        self.saved_menu.delete(0, tkinter.END)
+        saved = prefs.load_connections()
+        for conn in saved:
+            self.saved_menu.add_command(
+                label=conn.name, command=lambda c=conn: self._connect_saved(c)
+            )
+        if saved:
+            self.saved_menu.add_separator()
+        self.saved_menu.add_command(
+            label="Manage Connections…", command=self._show_connections
+        )
+
+    def _show_connections(self):
+        if self.manager is not None and self.manager.winfo_exists():
+            self.manager.deiconify()
+            self.manager.lift()
+            self.manager.focus_force()
+            return
+        self.manager = connections.ConnectionManager(
+            self.window,
+            on_connect=self._connect_saved,
+            on_change=self._rebuild_saved_menu,
+        )
+
+    def _save_connection(self):
+        if self.rfb is None:
+            return
+        current = prefs.find_connection(
+            prefs.load_connections(), address=self.address
+        )
+        if current is None:
+            current = prefs.Connection(
+                name=self.rfb.display_name or self.address,
+                address=self.address,
+                username=self.username or "",
+                scale=None if self.fit else self.scale,
+                shared=self.shared is not False,
+            )
+            replacing = None
+        else:
+            replacing = current.name
+        dialog = connections.ConnectionDialog(
+            self.window,
+            "Save Connection",
+            connection=current,
+            replacing=replacing,
+        )
+        if dialog.result:
+            self._rebuild_saved_menu()
+            if self.manager is not None and self.manager.winfo_exists():
+                self.manager.refresh(dialog.result.name)
+
     def _add_to_recent(self, display_name, address):
-        data = load_prefs()
+        data = prefs.load_prefs()
         recent = {display_name or address: address}
         recent.update(
             (name, addr)
@@ -252,13 +301,13 @@ class App(callback.ClientCallback):
             if name != display_name and addr != address
         )
         data["recent"] = dict(list(recent.items())[:10])
-        save_prefs(data)
+        prefs.save_prefs(data)
         self._rebuild_recent_menu()
 
     def _clear_recent(self):
-        data = load_prefs()
+        data = prefs.load_prefs()
         data["recent"] = {}
-        save_prefs(data)
+        prefs.save_prefs(data)
         self._rebuild_recent_menu()
 
     def _about(self):
@@ -282,7 +331,15 @@ class App(callback.ClientCallback):
         if address:
             self._connect(address)
 
-    def _connect(self, address):
+    def _connect_saved(self, connection):
+        self._connect(connection.address, connection)
+
+    def _connect(self, address, connection=None):
+        if connection is None:
+            # Use saved settings when the address belongs to a connection
+            connection = prefs.find_connection(
+                prefs.load_connections(), address=address
+            )
         if self.rfb:
             self._close_connection()
 
@@ -292,7 +349,19 @@ class App(callback.ClientCallback):
             messagebox.showerror(title="Invalid address", message=str(exc))
             return
 
-        username = getpass.getuser()
+        self.username = None
+        if connection is not None:
+            self.shared = connection.shared
+            scale = connection.scale
+            username = connection.username or getpass.getuser()
+        else:
+            self.shared = self.default_shared
+            scale = self.default_scale
+            username = getpass.getuser()
+        self.fit = scale is None
+        self.scale = 1.0 if scale is None else scaling.clamp_scale(scale)
+        self.fit_var.set(self.fit)
+
         self.window.config(cursor="watch")
         try:
             rfb = self._authenticate(hostname, port, username)
@@ -335,6 +404,7 @@ class App(callback.ClientCallback):
                         rfb.close()
                         return None
                     username, password = dialog.username, dialog.password
+                    self.username = username
                 rfb.authenticate(username=username, password=password)
                 return rfb
             except auth_exception.AuthException as exc:
@@ -426,6 +496,7 @@ class App(callback.ClientCallback):
     def _quit(self):
         if self.rfb:
             self._close_connection()
+        self.window.after_cancel(self._poll_job)
         self.window.destroy()
 
     # ------------------------------------------------------------------
@@ -478,7 +549,7 @@ class App(callback.ClientCallback):
         except Exception:  # pylint: disable=broad-except
             LOG.exception("Error handling client event")
         self._render()
-        self.window.after(POLL_INTERVAL, self._poll)
+        self._poll_job = self.window.after(POLL_INTERVAL, self._poll)
 
     def _on_disconnected(self, error):
         if self.rfb is None or not self.rfb.closed:

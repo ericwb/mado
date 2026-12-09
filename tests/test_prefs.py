@@ -1,0 +1,134 @@
+# Copyright © 2026 Eric Brown
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+import plistlib
+
+import pytest
+
+from mado.ui import prefs
+from mado.ui import scaling
+
+
+@pytest.fixture(autouse=True)
+def plist(tmp_path, monkeypatch):
+    path = tmp_path / "prefs" / "mado.plist"
+    monkeypatch.setattr(prefs, "PLIST_FILE", str(path))
+    return path
+
+
+def test_missing_file_gives_defaults():
+    assert prefs.load_prefs() == {"recent": {}, "connections": []}
+    assert prefs.load_connections() == []
+
+
+def test_corrupt_file_gives_defaults(plist):
+    plist.parent.mkdir()
+    plist.write_bytes(b"not a plist")
+    assert prefs.load_connections() == []
+
+
+def test_existing_recent_list_is_kept(plist):
+    plist.parent.mkdir()
+    plist.write_bytes(plistlib.dumps({"recent": {"iMac": "10.0.0.2"}}))
+    prefs.put_connection(prefs.Connection("Office", "office:1"))
+    data = plistlib.loads(plist.read_bytes())
+    assert data["recent"] == {"iMac": "10.0.0.2"}
+    assert data["connections"][0]["name"] == "Office"
+
+
+def test_round_trip_and_sorting():
+    prefs.put_connection(
+        prefs.Connection("zeta", "z.example", "bob", scale=0.5, shared=False)
+    )
+    prefs.put_connection(prefs.Connection("Alpha", "a.example"))
+    assert prefs.load_connections() == [
+        prefs.Connection("Alpha", "a.example", "", None, True),
+        prefs.Connection("zeta", "z.example", "bob", 0.5, False),
+    ]
+
+
+def test_duplicate_name_rejected():
+    prefs.put_connection(prefs.Connection("iMac", "a"))
+    with pytest.raises(ValueError, match="already exists"):
+        prefs.put_connection(prefs.Connection("IMAC", "b"))
+
+
+def test_edit_and_rename():
+    prefs.put_connection(prefs.Connection("iMac", "a"))
+    prefs.put_connection(prefs.Connection("Mac", "b"))
+    prefs.put_connection(
+        prefs.Connection("Studio iMac", "a:5901"), replacing="iMac"
+    )
+    names = [c.name for c in prefs.load_connections()]
+    assert names == ["Mac", "Studio iMac"]
+    # Saving an edit without renaming is not a clash with itself
+    prefs.put_connection(
+        prefs.Connection("Mac", "c", scale=1.0), replacing="Mac"
+    )
+    assert prefs.find_connection(prefs.load_connections(), name="mac") == (
+        prefs.Connection("Mac", "c", scale=1.0)
+    )
+    # Renaming onto another connection's name is refused
+    with pytest.raises(ValueError):
+        prefs.put_connection(
+            prefs.Connection("Mac", "a"), replacing="Studio iMac"
+        )
+
+
+@pytest.mark.parametrize(
+    "conn",
+    [prefs.Connection("", "host"), prefs.Connection("x", "host:abc")],
+)
+def test_invalid_connection_rejected(conn):
+    with pytest.raises(ValueError):
+        prefs.put_connection(conn)
+    assert prefs.load_connections() == []
+
+
+def test_delete():
+    prefs.put_connection(prefs.Connection("iMac", "a"))
+    prefs.delete_connection("imac")
+    prefs.delete_connection("missing")
+    assert prefs.load_connections() == []
+
+
+def test_find_by_address():
+    conns = [prefs.Connection("iMac", "192.168.4.81")]
+    assert prefs.find_connection(conns, address="192.168.4.81") is conns[0]
+    assert prefs.find_connection(conns, address="192.168.4.82") is None
+
+
+def test_bad_entries_are_skipped(plist):
+    plist.parent.mkdir()
+    plist.write_bytes(
+        plistlib.dumps(
+            {
+                "connections": [
+                    "junk",
+                    {"name": "no address"},
+                    {"name": "ok", "address": "h", "scale": -1},
+                ]
+            }
+        )
+    )
+    assert prefs.load_connections() == [prefs.Connection("ok", "h")]
+
+
+@pytest.mark.parametrize(
+    "label,scale",
+    [("Zoom to fit", None), ("", None), ("50%", 0.5), (" 80 % ", 0.8)],
+)
+def test_parse_zoom(label, scale):
+    assert scaling.parse_zoom(label) == scale
+
+
+@pytest.mark.parametrize("label", ["big", "0%", "1000%"])
+def test_parse_zoom_invalid(label):
+    with pytest.raises(ValueError):
+        scaling.parse_zoom(label)
+
+
+def test_zoom_label():
+    assert scaling.zoom_label(None) == "Zoom to fit"
+    assert scaling.zoom_label(0.5) == "50%"
+    assert scaling.zoom_label(0.8) == "80%"
