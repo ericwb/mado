@@ -103,6 +103,8 @@ class FakeServer:
         except Exception as exc:  # pylint: disable=broad-except
             self.error = exc
         finally:
+            if self.conn is not None:
+                self.conn.close()
             self.listener.close()
 
     def join(self, timeout=5):
@@ -172,4 +174,5 @@ class ServerConnection:
             self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
+        self.reader.close()
         self.sock.close()

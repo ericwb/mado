@@ -89,3 +89,14 @@ pip install -r requirements.txt -r test-requirements.txt
 pytest            # unit and protocol tests (no GUI or server needed)
 tox -e pep8       # flake8 and pylint
 ```
+
+The version comes from git tags via
+[setuptools_scm](https://setuptools-scm.readthedocs.io/).  To release,
+tag the commit and push the tag:
+
+```bash
+git tag -a 1.1.0 -m "Mado 1.1.0"
+git push origin 1.1.0
+```
+
+Untagged commits get a development version such as `1.1.1.dev3+g1234abc`.
