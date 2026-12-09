@@ -1,7 +1,8 @@
-# Copyright © 2020 Eric Brown
+# Copyright © 2024 Eric Brown
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 from mado.rfb import unsigned32
+from mado.rfb import util
 
 
 def read(reader) -> int:
@@ -10,11 +11,13 @@ def read(reader) -> int:
 
 
 def read_len(reader, length: int) -> int:
-    byte_array = bytearray(length)
-    reader.readinto(byte_array)
-    return int.from_bytes(byte_array, byteorder="big")
+    return int.from_bytes(util.read_exact(reader, length), byteorder="big")
+
+
+def pack_len(num: int, length: int) -> bytes:
+    return num.to_bytes(length, byteorder="big", signed=False)
 
 
 def write_len(writer, num: int, length: int) -> None:
-    writer.write(num.to_bytes(length, byteorder="big", signed=False))
+    writer.write(pack_len(num, length))
     writer.flush()

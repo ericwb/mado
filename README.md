@@ -13,6 +13,14 @@ To run:
 python main.py
 ```
 
+Or connect straight away (add `--debug` for protocol logging):
+```bash
+python main.py myhost          # port 5900
+python main.py myhost:1        # display 1, port 5901
+python main.py myhost:5905     # port 5905
+python main.py [fe80::1]:5900  # IPv6
+```
+
 To build into macOS App:
 
 ```bash
@@ -28,4 +36,47 @@ Alternatively you can run in a debug mode with console logging like so:
 
 ```bash
 open dist/Mado.app/Contents/MacOS/Mado
+```
+
+## Features
+
+Mado is a pure Python implementation of the RFB (VNC) protocol as
+described in [RFC 6143](spec/rfc6143.txt), with a Tk user interface.
+
+* Protocol versions 3.3, 3.7, 3.8 and Apple Remote Desktop (3.889)
+* Security types: None, VNC Authentication and Apple Remote Desktop
+  Diffie-Hellman (username and password)
+* Encodings: Raw, CopyRect, RRE, CoRRE, Hextile, Zlib, TRLE and ZRLE
+* Pseudo-encodings: Cursor (drawn locally), DesktopSize,
+  ExtendedDesktopSize, LastRect and DesktopName
+* Keyboard, mouse buttons, scroll wheel and touchpad scrolling
+* Clipboard sharing in both directions (Latin-1, as defined by RFC 6143)
+* Zoom to fit (the default) scales the remote screen to your display and
+  follows the window size.  View > Zoom In / Zoom Out / Actual Size
+  (Command-Control = / - / 0, or Ctrl+Alt on other platforms) switch to a
+  fixed zoom with scrollbars.  `--scale 0.5` starts at a fixed zoom.
+* Connection > Send Ctrl-Alt-Del, Send Clipboard and Refresh Screen
+
+The protocol code in `mado/rfb` has no GUI dependencies and can be used on
+its own:
+
+```python
+from mado.rfb import callback, client
+
+class Printer(callback.ClientCallback):
+    def fb_update(self, x, y, width, height):
+        print("updated", x, y, width, height)
+
+rfb = client.Client(Printer())
+rfb.connect("myhost", 5900)
+rfb.authenticate(password="secret")
+# rfb.framebuffer.data holds the screen as BGRX pixels
+```
+
+## Development
+
+```bash
+pip install -r requirements.txt -r test-requirements.txt
+pytest            # unit and protocol tests (no GUI or server needed)
+tox -e pep8       # flake8 and pylint
 ```

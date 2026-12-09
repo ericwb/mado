@@ -1,9 +1,11 @@
 # Copyright © 2020 Eric Brown
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-import errno
-import os
+import dataclasses
 import struct
+
+from mado.rfb import msg_types
+from mado.rfb import util
 
 
 # +--------------+--------------+-----------------+
@@ -22,32 +24,48 @@ import struct
 # | 3            |              | padding         |
 # +--------------+--------------+-----------------+
 FORMAT = "!BBBBHHHBBBxxx"
+SIZE = struct.calcsize(FORMAT)
 
 
+@dataclasses.dataclass
 class PixelFormat:
-    def __init__(self, reader):
-        self.read(reader)
+    bits_per_pixel: int = 32
+    depth: int = 24
+    big_endian: int = 0
+    true_color: int = 1
+    red_max: int = 255
+    green_max: int = 255
+    blue_max: int = 255
+    red_shift: int = 16
+    green_shift: int = 8
+    blue_shift: int = 0
 
-    def read(self, reader):
-        byte_array = bytearray(struct.calcsize(FORMAT))
-        if reader.readinto(byte_array) <= 0:
-            raise BrokenPipeError(errno.EPIPE, os.strerror(errno.EPIPE))
-        (
-            self.bits_per_pixel,
-            self.depth,
-            self.big_endian,
-            self.true_color,
-            self.red_max,
-            self.green_max,
-            self.blue_max,
-            self.red_shift,
-            self.green_shift,
-            self.blue_shift,
-        ) = struct.unpack(FORMAT, byte_array)
-        self.bytes_per_pixel = self.bits_per_pixel // 8
+    @classmethod
+    def read(cls, reader):
+        return cls.unpack(util.read_exact(reader, SIZE))
 
-    def __repr__(self):
-        return f"PixelFormat: {vars(self)}"
+    @classmethod
+    def unpack(cls, data):
+        return cls(*struct.unpack(FORMAT, data))
 
-    def __str__(self):
-        return f"PixelFormat: {vars(self)}"
+    def pack(self):
+        return struct.pack(FORMAT, *dataclasses.astuple(self))
+
+    @property
+    def bytes_per_pixel(self):
+        return self.bits_per_pixel // 8
+
+
+# The pixel format mado always asks the server to use: 32 bits per pixel,
+# little-endian, 8 bits per channel.  In memory each pixel is laid out as
+# the bytes B, G, R, X which maps directly to Pillow's "BGRX" raw mode and
+# lets the decoders copy server data straight into the framebuffer.
+CLIENT_PIXEL_FORMAT = PixelFormat()
+
+
+def pack_set_pixel_format(pix_format):
+    """Build a SetPixelFormat message (RFC 6143 section 7.5.1)."""
+    return (
+        struct.pack("!Bxxx", msg_types.ClientMessageTypes.SET_PIXEL_FORMAT)
+        + pix_format.pack()
+    )
