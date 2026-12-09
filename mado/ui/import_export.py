@@ -10,6 +10,7 @@ from tkinter import simpledialog
 from tkinter import ttk
 
 from mado.ui import connection_files as files
+from mado.ui import panel_position
 from mado.ui import prefs
 
 NO_PASSWORDS = "Passwords are not included; they stay in this Mac's Keychain."
@@ -24,13 +25,15 @@ def export_connections(parent):
             message="There are no saved connections to export.",
         )
         return
-    path = filedialog.asksaveasfilename(
-        parent=parent,
-        title="Export Connections",
-        initialfile="Mado Connections.json",
-        defaultextension=".json",
-        filetypes=[("Mado connections", "*.json")],
-    )
+    # No parent: with one, macOS shows the panel as a sheet that opens
+    # truncated and grows a moment later.  It is centred instead.
+    with panel_position.centered(parent):
+        path = filedialog.asksaveasfilename(
+            title="Export Connections",
+            initialfile="Mado Connections.json",
+            defaultextension=".json",
+            filetypes=[("Mado connections", "*.json")],
+        )
     if not path:
         return
     try:
@@ -62,11 +65,11 @@ def import_connections(parent):
     patterns = " ".join(
         f"*{ext}" for ext in (".json",) + files.VIEWER_EXTENSIONS
     )
-    paths = filedialog.askopenfilenames(
-        parent=parent,
-        title="Import Connections",
-        filetypes=[("Connection files", patterns), ("All files", "*")],
-    )
+    with panel_position.centered(parent):
+        paths = filedialog.askopenfilenames(  # no parent, as above
+            title="Import Connections",
+            filetypes=[("Connection files", patterns), ("All files", "*")],
+        )
     if not paths:
         return False
 
