@@ -1,0 +1,78 @@
+name: Build app
+
+# Builds Mado.app and checks that it runs.  For a version tag the app is
+# attached to the tag's release: publishing a release on GitHub creates its
+# tag, which starts this, and a tag pushed on its own gets a release created
+# for it.  Pull requests only build and check the app.
+on:
+  push:
+    tags: ["v[0-9]*", "[0-9]*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and attach to its release
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  macos-app:
+    runs-on: macos-latest
+    env:
+      # Empty for pull requests
+      TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
+          # The version comes from the git tags
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: pip install -r requirements.txt py2app setuptools "setuptools_scm>=8"
+      - name: Work out the version
+        run: |
+          version=$(python -c "from setuptools_scm import get_version; print(get_version())")
+          echo "Version $version (tag: ${TAG:-none})"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "ASSET=Mado-$version-macos-$(uname -m).zip" >> "$GITHUB_ENV"
+      - name: Build Mado.app
+        run: python setup.py py2app
+      - name: Sign (ad hoc)
+        run: |
+          codesign --force --deep --sign - dist/Mado.app
+          codesign --verify --deep --strict dist/Mado.app
+      - name: Check the app runs
+        run: python tools/smoke_app.py dist/Mado.app
+      - name: Package
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent dist/Mado.app "$ASSET"
+          shasum -a 256 "$ASSET" > "$ASSET.sha256"
+          cat "$ASSET.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ASSET }}
+          path: |
+            ${{ env.ASSET }}
+            ${{ env.ASSET }}.sha256
+      - name: Attach to the release
+        if: env.TAG != ''
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
+          else
+            flags=()
+            # Versions like 1.1.0rc1 or 1.1.0b2 are pre-releases
+            if [[ "$VERSION" =~ [a-z] ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
+              --verify-tag --title "Mado $VERSION" --generate-notes "${flags[@]}"
+          fi

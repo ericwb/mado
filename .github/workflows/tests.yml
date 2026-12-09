@@ -1,0 +1,63 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        python: ["3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The version comes from the git tags
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+          cache: pip
+          cache-dependency-path: "*requirements.txt"
+      - name: Install Tk
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libtk8.6
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r test-requirements.txt
+      - name: Run tests
+        run: pytest -W error::DeprecationWarning
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          # black 23.3 (pinned in .pre-commit-config.yaml) needs <= 3.12
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: "*requirements.txt"
+      - name: Install dependencies
+        run: pip install pre-commit -r requirements.txt -r test-requirements.txt
+      - name: pre-commit
+        run: pre-commit run --all-files --show-diff-on-failure
+      - name: flake8
+        run: flake8 mado tests tools
+      - name: pylint
+        run: pylint --rcfile=pylintrc mado
