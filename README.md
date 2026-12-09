@@ -47,6 +47,15 @@ name:
 python main.py "Office iMac"
 ```
 
+To move your connections to another Mac or keep a backup, use File >
+**Export Connections…**, then File > **Import Connections…** on the other
+Mac.  Import also reads connection files saved by other viewers: TigerVNC
+(`.tigervnc`, `.vnc`), RealVNC and UltraVNC (`.vnc`) and Screen Sharing
+(`.vncloc`).  If an imported connection has the same name as a saved one,
+Mado asks whether to skip it, replace the saved one or keep both.
+Passwords are never exported, and any password in an imported file is
+ignored; they stay in the Keychain.
+
 The dot beside each saved connection shows whether its server is up: green
 when a VNC server answers, yellow when something answers that is not VNC
 (check the port), and grey when nothing answers.  Mado checks when the list
