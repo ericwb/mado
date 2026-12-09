@@ -13,7 +13,16 @@ To run:
 python main.py
 ```
 
-Or connect straight away (add `--debug` for protocol logging):
+Save the servers you use with File > Connections… (or File > Save
+Connection… while connected).  Each saved connection remembers its address,
+an optional username, its zoom and whether to share the session.  Pick one
+from the Connections window, File > Saved Connections, or by name:
+```bash
+python main.py "Office iMac"
+```
+
+Or connect to any address straight away (add `--debug` for protocol
+logging):
 ```bash
 python main.py myhost          # port 5900
 python main.py myhost:1        # display 1, port 5901

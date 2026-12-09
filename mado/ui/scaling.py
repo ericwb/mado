@@ -84,3 +84,38 @@ def map_region(box, fb_width, fb_height, scale):
         (fx1 - sx1, fy1 - sy1, fx2 - sx1, fy2 - sy1),
         (dx1, dy1, dx2 - dx1, dy2 - dy1),
     )
+
+
+FIT_LABEL = "Zoom to fit"
+ZOOM_CHOICES = [
+    (FIT_LABEL, None),
+    ("25%", 0.25),
+    ("50%", 0.5),
+    ("75%", 0.75),
+    ("100%", 1.0),
+    ("150%", 1.5),
+    ("200%", 2.0),
+]
+
+
+def zoom_label(scale):
+    for label, value in ZOOM_CHOICES:
+        if value == scale:
+            return label
+    return f"{round(scale * 100)}%"
+
+
+def parse_zoom(label):
+    """Convert a zoom label such as "Zoom to fit" or "80%" to a scale."""
+    label = label.strip()
+    if label == FIT_LABEL or not label:
+        return None
+    try:
+        value = float(label.rstrip("%").strip()) / 100
+    except ValueError as exc:
+        raise ValueError(
+            "Zoom must be “Zoom to fit” or a percentage."
+        ) from exc
+    if not 0.05 <= value <= 4:
+        raise ValueError("Zoom must be between 5% and 400%.")
+    return value
