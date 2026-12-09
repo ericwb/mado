@@ -33,6 +33,34 @@ try:
 except (ImportError, LookupError, AttributeError):
     pass
 
+
+
+def _remove_static_libraries(bundle):
+    """Delete static libraries (.a files) from the app bundle.
+
+    The Tcl/Tk frameworks that come with python.org's Python include stub
+    libraries that are only used to compile extensions.  codesign cannot
+    sign them, which makes py2app fail with "Cannot sign bundle".
+    """
+    for dirpath, _, filenames in os.walk(bundle):
+        for filename in filenames:
+            if filename.endswith(".a"):
+                os.remove(os.path.join(dirpath, filename))
+
+
+try:
+    from py2app import build_app as _build_app
+
+    _codesign_adhoc = _build_app.codesign_adhoc
+
+    def _codesign_without_static_libraries(bundle):
+        _remove_static_libraries(bundle)
+        return _codesign_adhoc(bundle)
+
+    _build_app.codesign_adhoc = _codesign_without_static_libraries
+except (ImportError, AttributeError):
+    pass
+
 setuptools.setup(
     name="Mado",
     app=APP,
