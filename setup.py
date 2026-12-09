@@ -34,7 +34,6 @@ except (ImportError, LookupError, AttributeError):
     pass
 
 
-
 def _remove_static_libraries(bundle):
     """Delete static libraries (.a files) from the app bundle.
 
