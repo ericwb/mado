@@ -98,7 +98,13 @@ def import_connections(parent):
     result = files.merge(prefs.load_connections(), incoming, resolver)
     changed = result.added or result.replaced or result.renamed
     if changed:
-        prefs.save_connections(result.connections)
+        try:
+            prefs.save_connections(result.connections)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(
+                parent=parent, title="Cannot save imports", message=str(exc)
+            )
+            return False
 
     detail = [NO_PASSWORDS] if changed else []
     if problems:

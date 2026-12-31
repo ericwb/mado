@@ -277,7 +277,7 @@ def _save_mac(connection, mac):
         prefs.put_connection(
             dataclasses.replace(saved, mac=mac), replacing=saved.name
         )
-    except ValueError:
+    except (OSError, ValueError):
         LOG.debug("Could not save the MAC address", exc_info=True)
         return
     LOG.info("Remembered the MAC address of %s for Wake-on-LAN", saved.name)

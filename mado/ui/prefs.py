@@ -5,16 +5,15 @@
 
 Kept free of Tk so it can be unit tested.
 """
+import contextlib
 import dataclasses
-import logging
 import os
 import plistlib
 import sys
+import tempfile
 
 from mado import wol
 from mado.rfb import address as rfb_address
-
-LOG = logging.getLogger(__name__)
 
 if sys.platform == "darwin":
     PLIST_FILE = os.path.expanduser(
@@ -44,12 +43,17 @@ def load_prefs():
 
 
 def save_prefs(data):
+    """Replace the plist only after the entire new file closes successfully."""
+    directory = os.path.dirname(PLIST_FILE)
+    os.makedirs(directory, exist_ok=True)
+    temp = tempfile.NamedTemporaryFile(dir=directory, delete=False)
     try:
-        os.makedirs(os.path.dirname(PLIST_FILE), exist_ok=True)
-        with open(PLIST_FILE, "wb") as file:
-            plistlib.dump(data, file)
-    except OSError:
-        LOG.exception("Unable to save preferences")
+        with temp:
+            plistlib.dump(data, temp)
+        os.replace(temp.name, PLIST_FILE)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temp.name)
 
 
 @dataclasses.dataclass

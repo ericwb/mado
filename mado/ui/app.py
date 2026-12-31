@@ -258,13 +258,23 @@ class App(callback.ClientCallback):
             if name != display_name and addr != address
         )
         data["recent"] = dict(list(recent.items())[:10])
-        prefs.save_prefs(data)
-        self._rebuild_recent_menu()
+        self._save_recent(data)
 
     def _clear_recent(self):
         data = prefs.load_prefs()
         data["recent"] = {}
-        prefs.save_prefs(data)
+        self._save_recent(data)
+
+    def _save_recent(self, data):
+        try:
+            prefs.save_prefs(data)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(
+                parent=self.window,
+                title="Cannot save recent connections",
+                message=str(exc),
+            )
+            return
         self._rebuild_recent_menu()
 
     def _about(self):
