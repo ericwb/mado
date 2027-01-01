@@ -36,6 +36,42 @@ def test_existing_recent_list_is_kept(plist):
     assert data["connections"][0]["name"] == "Office"
 
 
+@pytest.mark.parametrize("failure", ["write", "replace"])
+def test_failed_save_preserves_connections(plist, monkeypatch, failure):
+    office = prefs.Connection("Office", "office:1")
+    prefs.put_connection(office)
+    original = plist.read_bytes()
+
+    def fail_write(data, file):
+        file.write(b"partial")
+        raise OSError("disk full")
+
+    def fail_replace(source, destination):
+        raise OSError("replace failed")
+
+    if failure == "write":
+        monkeypatch.setattr(plistlib, "dump", fail_write)
+    else:
+        monkeypatch.setattr(prefs.os, "replace", fail_replace)
+    with pytest.raises(OSError):
+        prefs.put_connection(prefs.Connection("Home", "home:1"))
+
+    assert plist.read_bytes() == original
+    assert prefs.load_connections() == [office]
+    assert list(plist.parent.iterdir()) == [plist]
+
+
+def test_update_and_clear_recent_preserve_connections():
+    office = prefs.Connection("Office", "office:1")
+    prefs.put_connection(office)
+    prefs.update_recent("First", "home:1")
+    prefs.update_recent("Home", "home:1")
+    assert prefs.load_prefs()["recent"] == {"Home": "home:1"}
+    prefs.update_recent()
+    assert prefs.load_prefs()["recent"] == {}
+    assert prefs.load_connections() == [office]
+
+
 def test_round_trip_and_sorting():
     prefs.put_connection(
         prefs.Connection("zeta", "z.example", "bob", scale=0.5, shared=False)

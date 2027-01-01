@@ -189,7 +189,7 @@ class App(callback.ClientCallback):
         if self.recent_menu.index(tkinter.END) is not None:
             self.recent_menu.add_separator()
         self.recent_menu.add_command(
-            label="Clear Items", command=self._clear_recent
+            label="Clear Items", command=self._update_recent
         )
 
     def _rebuild_saved_menu(self):
@@ -249,22 +249,16 @@ class App(callback.ClientCallback):
             self._rebuild_saved_menu()
             self.panel.refresh(dialog.result.name)
 
-    def _add_to_recent(self, display_name, address):
-        data = prefs.load_prefs()
-        recent = {display_name or address: address}
-        recent.update(
-            (name, addr)
-            for name, addr in data["recent"].items()
-            if name != display_name and addr != address
-        )
-        data["recent"] = dict(list(recent.items())[:10])
-        prefs.save_prefs(data)
-        self._rebuild_recent_menu()
-
-    def _clear_recent(self):
-        data = prefs.load_prefs()
-        data["recent"] = {}
-        prefs.save_prefs(data)
+    def _update_recent(self, display_name=None, address=None):
+        try:
+            prefs.update_recent(display_name, address)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror(
+                parent=self.window,
+                title="Cannot save recent connections",
+                message=str(exc),
+            )
+            return
         self._rebuild_recent_menu()
 
     def _about(self):
@@ -415,7 +409,7 @@ class App(callback.ClientCallback):
         canvas.focus_set()
 
         self._update_menu_state()
-        self._add_to_recent(rfb.display_name, self.address)
+        self._update_recent(rfb.display_name, self.address)
 
     def _close_connection(self):
         self.remote_resize.reset(False)

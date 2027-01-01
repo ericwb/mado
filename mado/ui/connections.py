@@ -253,7 +253,7 @@ class ConnectionDialog(simpledialog.Dialog):
         try:
             connection = self._build()
             prefs.put_connection(connection, replacing=self.replacing)
-        except ValueError as exc:
+        except (OSError, ValueError) as exc:
             messagebox.showerror(
                 title="Cannot save connection", message=str(exc), parent=self
             )
@@ -492,7 +492,15 @@ class ConnectionsPanel(ttk.Frame):  # pylint: disable=too-many-ancestors
             message=f"Delete the connection “{conn.name}”?",
             parent=self.winfo_toplevel(),
         ):
-            prefs.delete_connection(conn.name)
+            try:
+                prefs.delete_connection(conn.name)
+            except (OSError, ValueError) as exc:
+                messagebox.showerror(
+                    title="Cannot delete connection",
+                    message=str(exc),
+                    parent=self.winfo_toplevel(),
+                )
+                return
             # Forget its passwords unless another connection uses them
             others = prefs.load_connections()
             if not any(_same_server(conn, other) for other in others):
