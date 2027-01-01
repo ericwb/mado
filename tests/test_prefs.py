@@ -61,6 +61,17 @@ def test_failed_save_preserves_connections(plist, monkeypatch, failure):
     assert list(plist.parent.iterdir()) == [plist]
 
 
+def test_update_and_clear_recent_preserve_connections():
+    office = prefs.Connection("Office", "office:1")
+    prefs.put_connection(office)
+    prefs.update_recent("First", "home:1")
+    prefs.update_recent("Home", "home:1")
+    assert prefs.load_prefs()["recent"] == {"Home": "home:1"}
+    prefs.update_recent()
+    assert prefs.load_prefs()["recent"] == {}
+    assert prefs.load_connections() == [office]
+
+
 def test_round_trip_and_sorting():
     prefs.put_connection(
         prefs.Connection("zeta", "z.example", "bob", scale=0.5, shared=False)

@@ -56,6 +56,22 @@ def save_prefs(data):
             os.unlink(temp.name)
 
 
+def update_recent(display_name=None, address=None):
+    """Record a recent server, or clear the list when called without one."""
+    data = load_prefs()
+    recent = {}
+    if address is not None:
+        label = display_name or address
+        recent[label] = address
+        recent.update(
+            (name, addr)
+            for name, addr in data["recent"].items()
+            if name != label and addr != address
+        )
+    data["recent"] = dict(list(recent.items())[:10])
+    save_prefs(data)
+
+
 @dataclasses.dataclass
 class Connection:
     """A saved connection."""
